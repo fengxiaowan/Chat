@@ -7,7 +7,7 @@
   "maxBubbles": 6,
   "maxTokens": 600,
   "temperature": 1,
-  "reasoningEffort": "low",
+  "reasoningEffort": "high",
   "historyTurns": 30,
   "extractModel": "deepseek-flash",
   "bubbleSoft": 30,

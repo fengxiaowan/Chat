@@ -2157,7 +2157,9 @@
   let playEndCb = null;
   let ttsQueue = [];
   let ttsQueueActive = false;
-  let autoPlay = read('companion.autoplay', false);
+  // 默认开启自动连读：换域名/换设备后 localStorage 是空的，新打开就该直接读。
+  // 用户手动关掉会写入 false，之后按他自己的选择来。
+  let autoPlay = read('companion.autoplay', true);
 
   // ---------- 语音预取 ----------
   // 目的：气泡还在「逐字打」的同时就把语音生成好，出声不用再等 1.2~1.6 秒。

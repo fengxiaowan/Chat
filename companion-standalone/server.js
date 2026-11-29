@@ -3,10 +3,12 @@
 // 原理：插件只依赖三个 DSH 服务（webServer.register / llm.stream / agentDefaultModel），
 // 这里用一个很小的"模拟环境"实现它们，然后把插件的 apply() 原样跑起来。
 import http from 'node:http'
-import { readFileSync, existsSync, appendFileSync } from 'node:fs'
+import https from 'node:https'
+import { execSync } from 'node:child_process'
+import { readFileSync, existsSync, appendFileSync, statSync, openSync, readSync, closeSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { gzipSync, brotliCompressSync } from 'node:zlib'
-import { apply as applyPlugin } from '../companion-plugin/index.js'
+import { apply as applyPlugin, goAuthToken } from '../companion-plugin/index.js'
 
 const CONFIG_PATH = fileURLToPath(new URL('./config.json', import.meta.url))
 const LOCAL_CONFIG_PATH = fileURLToPath(new URL('./config.local.json', import.meta.url))
@@ -20,8 +22,12 @@ const BASE_URL = String(config.baseUrl || '').replace(/\/+$/, '')
 const API_KEY = String(localConfig.apiKey || config.apiKey || '')
 const CHAT_MODEL = config.chatModel || 'deepseek-v4-pro'
 const EXTRACT_MODEL = config.extractModel || 'deepseek-v4-flash'
-const PORT = Number(config.port || 8788)
+const PORT = Number(process.env.COMPANION_PORT || config.port || 8788)
 const LOG_PATH = fileURLToPath(new URL('./server.log', import.meta.url))
+// Cloudflare 快速隧道的地址写在这个日志里。每次重启隧道都会换一个新域名，
+// 所以 /go 入口每次都要读“最新一条”，不能缓存成写死的地址。
+const TUNNEL_LOG = process.env.COMPANION_TUNNEL_LOG ||
+  fileURLToPath(new URL('../companion-tunnel/cf.out.log', import.meta.url))
 // 出错留痕：以前进程是 wscript 静默拉起的，报错全丢，出问题只能猜。
 function logLine(tag, text) {
   try { appendFileSync(LOG_PATH, `[${new Date().toISOString()}] ${tag} ${String(text).slice(0, 400).replace(/\s+/g, ' ')}\n`) } catch {}
@@ -153,6 +159,216 @@ applyPlugin(ctx)
 
 // ---------- 路由匹配 + HTTP 服务 ----------
 
+// ---------- Cloudflare 隧道地址解析（供 /go 固定入口使用） ----------
+// 只读日志尾部，不整文件扫描：cf.out.log 会一直追加，跑久了可能很大。
+function readTail(path, maxBytes = 256 * 1024) {
+  let fd = null
+  try {
+    const size = statSync(path).size
+    const start = Math.max(0, size - maxBytes)
+    const length = size - start
+    if (!length) return ''
+    const buf = Buffer.alloc(length)
+    fd = openSync(path, 'r')
+    readSync(fd, buf, 0, length, start)
+    return buf.toString('utf8')
+  } catch {
+    return ''
+  } finally {
+    if (fd != null) { try { closeSync(fd) } catch {} }
+  }
+}
+
+// 找日志里最后出现的 trycloudflare 地址。
+// 优先用 "Requesting new quick Tunnel" 之后那行 URL，避免匹配到请求错误日志里的 dest。
+// cf.out.log 会一直追加，用 size+mtime 做缓存键，避免每个请求都读尾部。
+let tailCache = { key: '', url: null, createdAt: null, fileAge: null }
+
+function latestTunnelUrl() {
+  let stat = null
+  try { stat = statSync(TUNNEL_LOG) } catch { return null }
+  const key = `${stat.size}:${stat.mtimeMs}`
+  if (tailCache.key === key) return tailCache.url ? tailCache : null
+
+  const tail = readTail(TUNNEL_LOG)
+  if (!tail) return null
+  const lines = tail.split(/\r?\n/)
+  let url = null
+  let createdAt = null
+  for (const line of lines) {
+    const m = line.match(/https:\/\/([a-z0-9-]+)\.trycloudflare\.com/i)
+    if (!m) continue
+    // 排除 "Incoming request ended abruptly" 这种业务日志里的 dest 字段
+    if (/"type"\s*:\s*"http"/.test(line) && /"dest"\s*:/.test(line)) continue
+    url = 'https://' + m[1] + '.trycloudflare.com'
+    const t = line.match(/"time"\s*:\s*"([^"]+)"/)
+    if (t) {
+      const parsed = Date.parse(t[1])
+      if (Number.isFinite(parsed)) createdAt = parsed
+    }
+  }
+  const fileAge = (Date.now() - stat.mtimeMs) / 1000
+  tailCache = { key, url, createdAt, fileAge }
+  return url ? tailCache : null
+}
+
+// 隧道进程的启动时间。日志里的地址可能来自上一个已死进程（异常退出后
+// 没走 start.vbs、日志没归档），用创建时间就能识别这种“日志比进程老”的情况。
+function tunnelProcessStartMs() {
+  try {
+    const out = execSync(
+      'powershell -NoProfile -Command "(Get-Process cloudflared -ErrorAction SilentlyContinue | Select-Object -First 1).StartTime.ToUniversalTime().ToString(\'o\')"',
+      { encoding: 'utf8', windowsHide: true, timeout: 6000 },
+    ).trim()
+    const t = Date.parse(out)
+    return Number.isFinite(t) ? t : null
+  } catch {
+    return null
+  }
+}
+
+function tunnelProcessRunning() {
+  try {
+    const out = execSync(
+      'tasklist /FI "IMAGENAME eq cloudflared.exe" /NH',
+      { encoding: 'utf8', windowsHide: true, timeout: 4000 },
+    )
+    return /cloudflared\.exe/i.test(out)
+  } catch {
+    return null
+  }
+}
+
+// 探活：隧道域名可能刚生成还没生效，也可能进程还在但域名已废。
+// 只做 HEAD/GET 根路径，2 秒内给结论，超时视为不可达。
+function probeTunnel(url, timeoutMs = 4000) {
+  return new Promise((resolve) => {
+    let done = false
+    const finish = (v) => { if (!done) { done = true; resolve(v) } }
+    try {
+      const u = new URL('/liao/', url)
+      const client = u.protocol === 'https:' ? https : http
+      const req = client.request(
+        {
+          host: u.hostname,
+          port: u.port || (u.protocol === 'https:' ? 443 : 80),
+          path: u.pathname,
+          method: 'GET',
+          timeout: timeoutMs,
+          headers: { 'user-agent': 'companion-go-probe' },
+        },
+        (r) => {
+          // 401 也算“隧道通了”，因为聊天页本身要登录
+          finish(r.statusCode >= 200 && r.statusCode < 500)
+          r.resume()
+        },
+      )
+      req.on('timeout', () => { req.destroy(); finish(false) })
+      req.on('error', () => finish(false))
+      req.end()
+    } catch {
+      finish(false)
+    }
+  })
+}
+
+// 探活结果缓存：手机每次现探公网要 2 秒，太慢。后台预热后常态是即时 302。
+let probeCache = { url: '', at: 0, reachable: null }
+
+async function resolveTunnel(forceProbe = false) {
+  const found = latestTunnelUrl()
+  if (!found) return { url: null, source: 'no-log', ageSeconds: null, reachable: null, processRunning: tunnelProcessRunning() }
+  const ageSeconds = found.createdAt ? Math.round((Date.now() - found.createdAt) / 1000) : null
+  // 日志里的地址早于当前隧道进程启动 => 说明这是上一个进程留下的旧域名，
+  // 进程重启后日志还没写入新地址，此时不能拿旧地址去跳转。
+  const procStart = tunnelProcessStartMs()
+  if (found.createdAt && procStart && found.createdAt < procStart - 5000) {
+    return {
+      url: null,
+      source: 'stale-log',
+      ageSeconds,
+      reachable: null,
+      processRunning: true,
+    }
+  }
+  const fresh = probeCache.url === found.url && (Date.now() - probeCache.at) < 25000
+  let reachable = fresh ? probeCache.reachable : null
+  if (!fresh || forceProbe) {
+    reachable = await probeTunnel(found.url)
+    probeCache = { url: found.url, at: Date.now(), reachable }
+  }
+  return {
+    url: found.url,
+    source: 'log',
+    ageSeconds,
+    reachable,
+    processRunning: tunnelProcessRunning(),
+  }
+}
+
+function sendJsonLocal(res, status, obj) {
+  const body = Buffer.from(JSON.stringify(obj))
+  res.writeHead(status, {
+    'content-type': 'application/json; charset=utf-8',
+    'cache-control': 'no-store',
+    'content-length': String(body.length),
+  })
+  res.end(body)
+}
+
+function goWaitPage(info) {
+  const reason = info.source === 'stale-log'
+    ? '隧道刚重启，正在申请新的公网地址'
+    : !info.url
+      ? '还没读到隧道地址（Cloudflare 隧道可能还没启动）'
+    : info.reachable === false
+      ? '隧道地址存在，但暂时连不上（可能刚重启，正在生效）'
+      : '正在确认隧道'
+  return `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="refresh" content="3">
+<title>正在连接</title></head>
+<body style="font-family:-apple-system,system-ui,sans-serif;padding:40px 24px;color:#333;line-height:1.7">
+<h3 style="margin:0 0 12px">正在等 Cloudflare 隧道起来</h3>
+<p style="margin:0 0 8px;color:#666">${reason}</p>
+<p style="margin:0 0 8px;color:#999;font-size:13px">3 秒后自动重试。</p>
+<p style="margin:16px 0 0;color:#999;font-size:13px">如果一直停在这里，去电脑上确认 <code>cloudflared.exe</code> 是否在运行。</p>
+</body></html>`
+}
+
+function wantsHtml(req) {
+  const accept = String(req.headers['accept'] || '')
+  return accept.includes('text/html')
+}
+
+async function handleTunnelGo(req, res, url) {
+  const info = await resolveTunnel(url.searchParams.get('fresh') === '1')
+  // 默认跳转；?json=1 方便你自己排查
+  if (url.searchParams.get('json') === '1' || !wantsHtml(req)) {
+    if (!info.url) return sendJsonLocal(res, 503, info)
+    return sendJsonLocal(res, 200, info)
+  }
+  if (info.url && info.reachable !== false) {
+    // 带上短时效免密令牌：新域名第一次进来就不必再输密码。
+    // 插件验证后会种 Cookie 并 302 掉 token，所以它不会留在地址栏。
+    let dest = info.url + '/liao/'
+    try {
+      const token = goAuthToken()
+      if (token) dest += '?token=' + token
+    } catch {}
+    res.writeHead(302, { location: dest, 'cache-control': 'no-store' })
+    res.end()
+    return
+  }
+  const body = Buffer.from(goWaitPage(info))
+  res.writeHead(503, {
+    'content-type': 'text/html; charset=utf-8',
+    'cache-control': 'no-store',
+    'content-length': String(body.length),
+  })
+  res.end(body)
+}
+
 function matchRoute(pathname, method) {
   // exact 优先；但 exact 是 POST handler，prefix 是 GET 资源，方法不同不能混用
   for (const r of routes) {
@@ -237,6 +453,22 @@ const server = http.createServer(async (req, res) => {
       res.end()
       return
     }
+    // ----- 固定入口：用 8788 跳到“当前”的 Cloudflare 隧道 -----
+    if (url.pathname === '/go' || url.pathname === '/go/') {
+      await handleTunnelGo(req, res, url)
+      return
+    }
+    if (url.pathname === '/tunnel-status') {
+      const info = await resolveTunnel()
+      sendJsonLocal(res, 200, {
+        url: info.url || '',
+        source: info.source,
+        ageSeconds: info.ageSeconds == null ? null : info.ageSeconds,
+        reachable: info.reachable == null ? null : info.reachable,
+        tunnelProcess: info.processRunning == null ? null : info.processRunning,
+      })
+      return
+    }
     const route = matchRoute(url.pathname, req.method)
     if (!route) {
       res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' })
@@ -270,4 +502,11 @@ const server = http.createServer(async (req, res) => {
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`[standalone] http://127.0.0.1:${PORT}/liao`)
   console.log(`[standalone] relay ${BASE_URL}  chat=${CHAT_MODEL}  extract=${EXTRACT_MODEL}`)
+  console.log(`[standalone] 隧道入口 http://127.0.0.1:${PORT}/go`)
 })
+
+// 后台预热隧道探活，让 /go 常态下不用等公网往返
+resolveTunnel(true).catch(() => {})
+setInterval(() => {
+  resolveTunnel(true).catch(() => {})
+}, 20000)

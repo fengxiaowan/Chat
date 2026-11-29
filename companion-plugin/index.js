@@ -34,6 +34,9 @@ const DRAWINGS_URL = new URL('./drawings/', DATA_URL)
 const ALBUMS_URL = new URL('./albums/', DATA_URL)
 const CHAT_BG_URL = new URL('chat-background.json', DATA_URL)
 const MAP_CACHE_URL = new URL('./map-cache/', DATA_URL)
+// 散步纸轨迹：只存浏览器 localStorage 的话，换域名/换设备就没了。
+// 改成存服务器，和聊天记录一样，多设备也能读同一份。
+const WALK_URL = new URL('walkmap.json', DATA_URL)
 // 同一句语音可能同时被预取和播放请求命中。把生成任务合并，避免
 // 蜂窝网络抖动时重复启动 edge-tts，重复任务会互相抢带宽并延迟出声。
 const TTS_INFLIGHT = new Map()
@@ -118,6 +121,36 @@ function authPassword() {
 function authCookie() {
   const pw = authPassword()
   try { return createHash('sha256').update('companion-auth:' + pw).digest('hex') } catch { return '' }
+}
+
+// ---------- /go 免密令牌 ----------
+// 换域名后浏览器不认旧 Cookie，每次都要重输密码。8788 的 /go 入口生成一个
+// 短时效签名令牌，插件验证后给新域名种上正常登录 Cookie，之后就不用再输。
+// 令牌只对当前密码有效，10 分钟过期，且只能从 /go 拿到。
+const GO_TOKEN_WINDOW_MS = 10 * 60 * 1000
+
+export function goAuthToken(now = Date.now()) {
+  if (!authPassword()) return ''
+  const bucket = Math.floor(now / GO_TOKEN_WINDOW_MS)
+  return createHash('sha256')
+    .update('companion-go:' + authCookie() + ':' + bucket)
+    .digest('hex')
+}
+
+function checkGoToken(token) {
+  if (!authPassword()) return true
+  const s = String(token || '')
+  if (!/^[a-f0-9]{64}$/.test(s)) return false
+  const now = Date.now()
+  // 允许当前和上一个时间窗，避免刚好跨窗时失败
+  for (const drift of [0, -1]) {
+    const bucket = Math.floor(now / GO_TOKEN_WINDOW_MS) + drift
+    const want = createHash('sha256')
+      .update('companion-go:' + authCookie() + ':' + bucket)
+      .digest('hex')
+    if (s === want) return true
+  }
+  return false
 }
 
 function headerValue(headers, name) {
@@ -235,6 +268,50 @@ function ensureDirs() {
 function safeId(id) {
   const s = String(id || '').trim()
   return /^[A-Za-z0-9_-]{1,64}$/.test(s) ? s : ''
+}
+
+// ---------- 散步纸轨迹 ----------
+// 只保存点数组：[[lon, lat], ...]。存服务器后，换域名、换设备都能接着走。
+function cleanTrail(input) {
+  if (!Array.isArray(input)) return []
+  const out = []
+  for (const p of input) {
+    if (!Array.isArray(p) || p.length !== 2) continue
+    const lon = Number(p[0])
+    const lat = Number(p[1])
+    if (!Number.isFinite(lon) || !Number.isFinite(lat)) continue
+    // 纬度 ±90、经度 ±180，超范围的脏点直接丢
+    if (Math.abs(lat) > 90 || Math.abs(lon) > 180) continue
+    out.push([Number(lon.toFixed(6)), Number(lat.toFixed(6))])
+  }
+  return out
+}
+
+function readTrail() {
+  const data = readJsonUrl(WALK_URL, null)
+  if (!data || !Array.isArray(data.points)) return []
+  return cleanTrail(data.points)
+}
+
+// 合并两批点：同一位置去过就不重复记。
+// 用约 1 米的网格做去重键，避免 GPS 抖动写出几万个几乎重合的点。
+function mergeTrail(a, b) {
+  const seen = new Set()
+  const out = []
+  for (const p of [...a, ...b]) {
+    const key = p[0].toFixed(5) + ',' + p[1].toFixed(5)
+    if (seen.has(key)) continue
+    seen.add(key)
+    out.push(p)
+  }
+  // 只留最近 3000 个点，和前端保持一致
+  return out.length > 3000 ? out.slice(-3000) : out
+}
+
+function writeTrail(points) {
+  const clean = cleanTrail(points)
+  writeJsonUrl(WALK_URL, { points: clean, updatedAt: new Date().toISOString() })
+  return clean
 }
 
 function threadUrl(id) {
@@ -802,6 +879,29 @@ async function albumPost(req, res) {
   }
   writeJsonUrl(albumUrl(id), album)
   return sendJson(res, 200, { ok: true, album })
+}
+
+// 散步纸：前端定时把本地点集同步上来，服务器做合并去重。
+async function walkPost(req, res) {
+  let body
+  try {
+    body = await readJson(req)
+  } catch {
+    return sendJson(res, 400, { error: 'bad json' })
+  }
+  try {
+    const incoming = cleanTrail(body && body.points)
+    const action = String(body && body.action || 'merge')
+    let points
+    if (action === 'replace') {
+      points = writeTrail(incoming)
+    } else {
+      points = writeTrail(mergeTrail(readTrail(), incoming))
+    }
+    return sendJson(res, 200, { ok: true, points, count: points.length })
+  } catch (error) {
+    return sendJson(res, 500, { error: String((error && error.message) || error).slice(0, 160) })
+  }
 }
 
 // 聊天背景：上传/清除（图片存 images 目录，记录 hash 供多设备同步）
@@ -2273,6 +2373,20 @@ async function serveGet(request) {
   const url = new URL(request.url)
   const path = url.pathname.replace(/\/+$/, '') || BASE
   const asset = ASSETS[path]
+  // /go 带过来的免密令牌：验证通过就给这个域名种上正常登录 Cookie，
+  // 然后 302 回不带 token 的地址，避免令牌留在地址栏和浏览历史里。
+  const goToken = url.searchParams.get('token')
+  if (goToken && path === BASE) {
+    if (!checkGoToken(goToken)) return unauthResponse()
+    return new Response(null, {
+      status: 302,
+      headers: {
+        location: BASE + '/',
+        'set-cookie': `companion_auth=${authCookie()}; Max-Age=2592000; Path=/liao; SameSite=Lax`,
+        'cache-control': 'no-store',
+      },
+    })
+  }
   if (!checkAuth(request.headers) && !asset) return unauthResponse()
 
   if (path === BASE) {
@@ -2318,6 +2432,9 @@ async function serveGet(request) {
   }
   if (path === `${BASE}/map-data`) {
     return mapData(url)
+  }
+  if (path === `${BASE}/walkmap`) {
+    return jsonResponse({ points: readTrail() })
   }
   if (path === `${BASE}/current`) {
     const thread = loadCurrent()
@@ -2445,7 +2562,7 @@ export function apply(ctx) {
   ensureDirs()
   const disposers = []
   disposers.push(ctx.webServer.register({ kind: 'prefix', path: BASE, resource: serveGet }))
-  for (const name of ['chat', 'notes', 'save', 'model', 'mem-edit', 'episode-edit', 'archive-edit', 'game-move', 'game-over', 'memo', 'memo-write', 'drawing', 'draw-ai', 'chat-bg', 'album', 'xq-say', 'xq-over', 'facts']) {
+  for (const name of ['chat', 'notes', 'save', 'model', 'mem-edit', 'episode-edit', 'archive-edit', 'game-move', 'game-over', 'memo', 'memo-write', 'drawing', 'draw-ai', 'chat-bg', 'album', 'xq-say', 'xq-over', 'facts', 'walkmap']) {
     disposers.push(
       ctx.webServer.register({
         kind: 'exact',
@@ -2463,6 +2580,7 @@ async function handlePost(ctx, name, req, res) {
     res.end('Unauthorized')
     return
   }
+  if (name === 'walkmap') return walkPost(req, res)
   if (name === 'chat') return chat(ctx, req, res)
   if (name === 'game-move') return gameMove(ctx, req, res)
   if (name === 'game-over') return gameOver(ctx, req, res)

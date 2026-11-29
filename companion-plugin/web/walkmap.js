@@ -301,6 +301,10 @@
 
   // ---------- 走过的点：存本地，刷新不丢 ----------
   const STORE_KEY = 'walkmap.trail.v1'
+  const API = '/liao/walkmap'
+  let syncing = false
+  let dirty = false
+
   function loadTrail() {
     try {
       const raw = localStorage.getItem(STORE_KEY)
@@ -311,6 +315,68 @@
       }
     } catch {}
   }
+
+  // 服务器上的轨迹：换域名、换设备后仍然能接着走。
+  async function loadTrailRemote() {
+    try {
+      const r = await fetch(API, { cache: 'no-store', credentials: 'same-origin' })
+      if (!r.ok) return
+      const d = await r.json()
+      const arr = Array.isArray(d && d.points) ? d.points : []
+      const clean = arr.filter((p) => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite))
+      if (!clean.length) {
+        // 服务器还没有记录：把本地已有的推上去（老用户第一次升级时不丢）
+        if (fogPoints.length) pushTrail()
+        return
+      }
+      // 服务器是权威，但本机可能刚走过、还没推上去，合并后回写
+      fogPoints = mergePoints(clean, fogPoints)
+      try { localStorage.setItem(STORE_KEY, JSON.stringify(fogPoints)) } catch {}
+      if (fogOn) paintFog()
+      setStatus(fogPoints.length
+        ? '走了 ' + fogPoints.length + ' 处，剩下的还是雾'
+        : '一片雾 · 点「◎」定位，走起来才显形')
+      if (fogPoints.length > clean.length) pushTrail()
+    } catch {}
+  }
+
+  // 约 1 米网格去重，和服务器端一致
+  function mergePoints(a, b) {
+    const seen = new Set()
+    const out = []
+    for (const p of [...a, ...b]) {
+      const key = p[0].toFixed(5) + ',' + p[1].toFixed(5)
+      if (seen.has(key)) continue
+      seen.add(key)
+      out.push(p)
+    }
+    return out.length > 3000 ? out.slice(-3000) : out
+  }
+
+  async function pushTrail() {
+    if (syncing) { dirty = true; return }
+    syncing = true
+    dirty = false
+    try {
+      const r = await fetch(API, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ action: 'merge', points: fogPoints }),
+      })
+      if (r.ok) {
+        const d = await r.json().catch(() => null)
+        if (d && Array.isArray(d.points) && d.points.length > fogPoints.length) {
+          fogPoints = mergePoints(d.points, fogPoints)
+          try { localStorage.setItem(STORE_KEY, JSON.stringify(fogPoints)) } catch {}
+          if (fogOn) paintFog()
+        }
+      }
+    } catch {}
+    syncing = false
+    if (dirty) pushTrail()
+  }
+
   let saveTimer = 0
   function saveTrail() {
     clearTimeout(saveTimer)
@@ -320,6 +386,8 @@
         if (fogPoints.length > 3000) fogPoints = fogPoints.slice(-3000)
         localStorage.setItem(STORE_KEY, JSON.stringify(fogPoints))
       } catch {}
+      // 本地先存住（断网也不丢），再推到服务器
+      pushTrail()
     }, 1200)
   }
 
@@ -351,6 +419,7 @@
       speedEl = document.getElementById('map-speed')
       statusEl = document.getElementById('map-status')
       loadTrail()
+      loadTrailRemote()
       const btn = document.getElementById('map-locate')
       if (btn && !btn.dataset.bound) {
         btn.dataset.bound = '1'

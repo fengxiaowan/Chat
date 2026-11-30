@@ -39,6 +39,8 @@ body.has-chat-bg .companion-layout {
 .side {
   flex: 1 1 auto;
   min-width: 0;
+  /* 侧栏内容再长也不外溢，长 URL / 长 token 都在内部换行截断 */
+  max-width: 100%;
   display: flex;
   flex-direction: column;
   gap: 0;
@@ -102,6 +104,9 @@ body.has-chat-bg .companion-layout {
 
 .phone {
   width: min(520px, 46%); max-width: 560px;
+  /* 关键：聊天区不能被旁边内容挤扁。侧栏再宽，这里也保持宽度不变 */
+  flex: 0 0 auto;
+  min-width: 360px;
   height: 100%;
   display: flex; flex-direction: column;
   background: #ededed;
@@ -500,6 +505,85 @@ header {
 }
 .map-btn:hover { background: #faf5ec; }
 .map-btn.on { background: #4a4238; color: #fdfbf6; border-color: #4a4238; }
+
+/* ---------- 探索 ---------- */
+.explore-shell {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  overflow-y: auto;
+  background: radial-gradient(circle at 50% 20%, #fffdf7 0%, #f8f2e5 60%, #f0e8d9 100%);
+}
+.explore-head { display: flex; align-items: center; gap: 6px; }
+.explore-title { font-size: 15px; font-weight: 600; color: #5c5348; }
+.explore-status { flex: 1; font-size: 12px; color: #a28b6f; text-align: right; }
+.explore-btn {
+  border: 1px solid #e0d5c3; background: #fff; color: #6f6250;
+  width: 28px; height: 28px; border-radius: 6px; cursor: pointer;
+  display: flex; align-items: center; justify-content: center; font-size: 12px;
+}
+.explore-btn:hover { background: #faf5ec; }
+.explore-direction {
+  width: 100%; min-height: 62px; resize: vertical;
+  border: 1px solid #e5d9c4; border-radius: 10px; padding: 9px 10px;
+  font: inherit; font-size: 13px; line-height: 1.6; color: #4a4238;
+  background: #fffdf8; box-sizing: border-box;
+  flex: 0 0 auto;
+}
+.explore-direction:focus { outline: none; border-color: #cbbfa6; }
+.explore-actions { display: flex; align-items: center; gap: 8px; }
+.explore-actions { flex: 0 0 auto; }
+.explore-go {
+  border: 1px solid #4a4238; background: #4a4238; color: #fdfbf6;
+  padding: 7px 14px; border-radius: 8px; cursor: pointer; font-size: 13px;
+}
+.explore-go:hover { background: #5a5148; }
+.explore-go:disabled { opacity: .45; cursor: default; }
+.explore-budget { font-size: 11px; color: #a28b6f; }
+.explore-live {
+  border: 1px dashed #ddd0b8; border-radius: 10px; padding: 9px 10px;
+  background: rgba(255,255,255,.55);
+  min-width: 0;
+  /* flex 子项默认会被压缩到几乎没高度，导致「看不到字」。
+     固定一个可读高度区间，内容超出在内部滚动。 */
+  flex: 0 0 auto;
+  height: 210px;
+  min-height: 210px;
+  max-height: 210px;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+.explore-live-title { font-size: 11px; color: #a28b6f; margin-bottom: 6px; }
+.explore-steps { display: flex; flex-direction: column; gap: 4px; }
+.explore-step {
+  font-size: 12px; color: #6f6250; line-height: 1.5;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+.explore-step .t { color: #a28b6f; }
+.explore-step.thinking { color: #a28b6f; font-style: italic; }
+.explore-section-title { font-size: 12px; color: #a28b6f; margin-top: 2px; }
+.explore-history { display: flex; flex-direction: column; gap: 8px; }
+.explore-history { flex: 0 0 auto; }
+.explore-card {
+  border: 1px solid #e8ddc9; border-radius: 10px; padding: 10px;
+  background: #fffdf8;
+}
+.explore-card-title { font-size: 12px; color: #a28b6f; margin-bottom: 5px; display: flex; gap: 6px; }
+.explore-card-title .badge { color: #b5544a; }
+.explore-card-text {
+  font-size: 13px; color: #4a4238; line-height: 1.7; white-space: pre-wrap;
+  word-break: break-word; overflow-wrap: anywhere;
+}
+.explore-card-meta { font-size: 11px; color: #b7a68d; margin-top: 6px; }
+.explore-empty { font-size: 12px; color: #b7a68d; }
+.explore-card .explore-again {
+  border: none; background: none; color: #8a7a62; font-size: 11px;
+  cursor: pointer; padding: 0; text-decoration: underline;
+}
 
 /* 纸张本身：地图画在它上面 */
 .map-paper {

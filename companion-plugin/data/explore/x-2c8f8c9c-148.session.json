@@ -1,0 +1,25 @@
+{
+  "id": "x-2c8f8c9c-148",
+  "title": "自由探索",
+  "direction": "",
+  "status": "interrupted-reported",
+  "startedAt": "2026-11-30T11:55:53.590Z",
+  "endedAt": "2026-11-30T11:56:33.657Z",
+  "reason": "done",
+  "budget": {
+    "exploreTokens": 30000,
+    "reportTokens": 4000,
+    "maxSteps": 12,
+    "maxMs": 480000
+  },
+  "used": {
+    "exploreTokens": 16537,
+    "reportTokens": 0,
+    "steps": 8
+  },
+  "card": {
+    "text": "我本来是想搞清楚，那个像素点小东西的“自己想动”和“只是学得像”到底有没有实打实的区分标准。结果搜了一路全是文库壳子，换了四五个角度都是同一堵墙。不过最后歪打正着看到动物行为学里那个习惯化—去习惯化范式，对重复刺激反应递减、对新异刺激回升，这不就是现成的判据嘛，比什么“内在动机”清晰多了。虽然没直接找到答案，但这个角度我挺想接着挖的，下一步想看看能不能把这个范式套到像素点项目上试试。",
+    "reason": "done"
+  },
+  "durationMs": 40063
+}

@@ -11,6 +11,11 @@ import {
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
+import {
+  createSession, readSession, readJournal, listSessions, readQuestions,
+  runExplore, reportFromJournal, recoverInterrupted, DEFAULT_BUDGET,
+} from './explore.js'
+import { TOOLS as EXPLORE_TOOLS } from './explore-tools.js'
 
 export const inject = ['webServer', 'llm', 'agentDefaultModel']
 
@@ -2181,6 +2186,91 @@ function jsonResponse(data, status = 200) {
   })
 }
 
+// ---------- 探索（Explore）----------
+// 正在跑的会话存在内存里，方便「叫停」；元数据和日志已落盘，进程挂了也能恢复。
+const RUNNING_EXPLORES = new Map()
+
+function exploreDeps(ctx) {
+  const toolsDesc = Object.values(EXPLORE_TOOLS).map((t) => '· ' + t.desc).join('\n')
+  return {
+    tools: EXPLORE_TOOLS,
+    toolsDesc,
+    loadMemory,
+    listThreads,
+    readThread: (id) => {
+      const sid = safeId(id)
+      if (!sid) return null
+      return readJsonUrl(threadUrl(sid), null)
+    },
+  }
+}
+
+// POST /explore/start —— 用 SSE 推进度，结束时附上汇报卡
+async function exploreStart(ctx, req, res) {
+  let body
+  try { body = await readJson(req) } catch { body = {} }
+  const direction = String((body && body.direction) || '').slice(0, 500)
+  const cfg = tune()
+  // 探索用便宜的快模型跑循环，汇报也用它，控制成本
+  const sel = extractSelection(cfg)
+  const meta = createSession({ direction, budget: body && body.budget })
+  openSse(res)
+
+  const onEvent = (type, payload) => sse(res, { type, ...payload })
+  RUNNING_EXPLORES.set(meta.id, meta)
+
+  // 心跳：探索可能几十秒没事件，别让前端误判断线
+  const hb = setInterval(() => sse(res, { type: 'ping' }), 5000)
+  try {
+    sse(res, { type: 'start', id: meta.id, title: meta.title, budget: meta.budget })
+    const done = await runExplore(meta, {
+      llmStream: ctx.llm.stream,
+      deps: exploreDeps(ctx),
+      provider: sel.provider,
+      model: sel.model,
+      onEvent,
+    })
+    sse(res, {
+      type: 'finish',
+      id: done.id,
+      status: done.status,
+      reason: done.reason,
+      card: done.card,
+      used: done.used,
+      durationMs: done.durationMs,
+    })
+  } catch (e) {
+    sse(res, { type: 'error', message: String((e && e.message) || e).slice(0, 200) })
+  } finally {
+    clearInterval(hb)
+    RUNNING_EXPLORES.delete(meta.id)
+    try { res.end() } catch {}
+  }
+}
+
+function exploreStop(req, res) {
+  return readJson(req).then((body) => {
+    const id = safeId(body && body.id)
+    const meta = id ? RUNNING_EXPLORES.get(id) : null
+    if (meta && typeof meta.stop === 'function') meta.stop()
+    return sendJson(res, 200, { ok: true, stopped: !!meta })
+  }).catch(() => sendJson(res, 400, { error: 'bad json' }))
+}
+
+function exploreReport(ctx, req, res) {
+  return readJson(req).then(async (body) => {
+    const id = safeId(body && body.id)
+    const meta = id ? readSession(id) : null
+    if (!meta) return sendJson(res, 404, { error: 'not found' })
+    const cfg = tune()
+    const sel = extractSelection(cfg)
+    const out = await reportFromJournal(meta, {
+      llmStream: ctx.llm.stream, provider: sel.provider, model: sel.model,
+    })
+    return sendJson(res, 200, { ok: true, card: out.card, status: out.status })
+  }).catch((e) => sendJson(res, 500, { error: String((e && e.message) || e).slice(0, 160) }))
+}
+
 function openSse(res) {
   res.writeHead(200, {
     'content-type': 'text/event-stream; charset=utf-8',
@@ -2354,6 +2444,7 @@ const ASSETS = {
   [`${BASE}/app.js`]: ['app.js', 'application/javascript; charset=utf-8'],
   [`${BASE}/map-demo.html`]: ['map-demo.html', 'text/html; charset=utf-8'],
   [`${BASE}/walkmap.js`]: ['walkmap.js', 'application/javascript; charset=utf-8'],
+  [`${BASE}/explore.js`]: ['explore.js', 'application/javascript; charset=utf-8'],
   [`${BASE}/vendor/maplibre-gl.js`]: ['vendor/maplibre-gl.js', 'application/javascript; charset=utf-8'],
   [`${BASE}/vendor/maplibre-gl.css`]: ['vendor/maplibre-gl.css', 'text/css; charset=utf-8'],
   [`${BASE}/style.css`]: ['style.css', 'text/css; charset=utf-8'],
@@ -2435,6 +2526,20 @@ async function serveGet(request) {
   }
   if (path === `${BASE}/walkmap`) {
     return jsonResponse({ points: readTrail() })
+  }
+  if (path === `${BASE}/explore/sessions`) {
+    return jsonResponse({ sessions: listSessions() })
+  }
+  if (path === `${BASE}/explore/session`) {
+    const id = safeId(url.searchParams.get('id'))
+    if (!id) return jsonResponse({ error: 'bad id' }, 400)
+    const meta = readSession(id)
+    if (!meta) return jsonResponse({ error: 'not found' }, 404)
+    const journal = readJournal(id)
+    return jsonResponse({ ...meta, journal })
+  }
+  if (path === `${BASE}/explore/questions`) {
+    return jsonResponse({ questions: readQuestions() })
   }
   if (path === `${BASE}/current`) {
     const thread = loadCurrent()
@@ -2560,8 +2665,34 @@ async function serveGet(request) {
 
 export function apply(ctx) {
   ensureDirs()
+  // 上次没跑完的探索：标成 interrupted，等用户决定要不要生成残稿
+  try { recoverInterrupted() } catch {}
   const disposers = []
   disposers.push(ctx.webServer.register({ kind: 'prefix', path: BASE, resource: serveGet }))
+  // 探索要长连接（SSE 推进度），单独注册，不走 handlePost 的统一 JSON 响应
+  disposers.push(
+    ctx.webServer.register({
+      kind: 'exact',
+      path: `${BASE}/explore/start`,
+      handler: (req, res) => { void handlePost(ctx, 'explore-start', req, res) },
+    }),
+  )
+  // 探索的 stop / report 路径是 /explore/stop、/explore/report（带子路径），
+  // 不能塞进下面那个按 ${BASE}/${name} 拼路径的循环里，否则会变成 /explore-stop。
+  disposers.push(
+    ctx.webServer.register({
+      kind: 'exact',
+      path: `${BASE}/explore/stop`,
+      handler: (req, res) => { void handlePost(ctx, 'explore-stop', req, res) },
+    }),
+  )
+  disposers.push(
+    ctx.webServer.register({
+      kind: 'exact',
+      path: `${BASE}/explore/report`,
+      handler: (req, res) => { void handlePost(ctx, 'explore-report', req, res) },
+    }),
+  )
   for (const name of ['chat', 'notes', 'save', 'model', 'mem-edit', 'episode-edit', 'archive-edit', 'game-move', 'game-over', 'memo', 'memo-write', 'drawing', 'draw-ai', 'chat-bg', 'album', 'xq-say', 'xq-over', 'facts', 'walkmap']) {
     disposers.push(
       ctx.webServer.register({
@@ -2580,6 +2711,9 @@ async function handlePost(ctx, name, req, res) {
     res.end('Unauthorized')
     return
   }
+  if (name === 'explore-start') return exploreStart(ctx, req, res)
+  if (name === 'explore-stop') return exploreStop(req, res)
+  if (name === 'explore-report') return exploreReport(ctx, req, res)
   if (name === 'walkmap') return walkPost(req, res)
   if (name === 'chat') return chat(ctx, req, res)
   if (name === 'game-move') return gameMove(ctx, req, res)

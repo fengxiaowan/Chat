@@ -589,13 +589,20 @@
     const xiangqiShell = $('xiangqi-shell');
     const albumShell = $('album-shell');
     const mapShell = $('map-shell');
+    const exploreShell = $('explore-shell');
+    // 隐藏的模块必须同时加 hidden 属性和内联 display:none：
+    // 光加属性时，别的规则里的 display:flex 会把 .explore-shell 顶出来，
+    // 结果侧栏两个模块叠着显示、互相挤压。取消时清掉内联样式，交回 CSS。
+    const showMap = mode === 'map'
+    const showExplore = mode === 'explore'
+    if (mapShell) { mapShell.hidden = !showMap; mapShell.style.display = showMap ? '' : 'none' }
+    if (exploreShell) { exploreShell.hidden = !showExplore; exploreShell.style.display = showExplore ? '' : 'none' }
     if (avatarShell) avatarShell.hidden = mode !== 'avatar';
     if (gameShell) gameShell.hidden = mode !== 'game' && mode !== 'gomoku';
     if (memoShell) memoShell.hidden = mode !== 'memo';
     if (drawShell) drawShell.hidden = mode !== 'draw';
     if (xiangqiShell) xiangqiShell.hidden = mode !== 'xiangqi';
     if (albumShell) albumShell.hidden = mode !== 'album';
-    if (mapShell) mapShell.hidden = mode !== 'map';
     if (mode === 'avatar') return;
     if (mode === 'memo') {
       localStorage.setItem('companion.panelMode.v1', mode);
@@ -620,6 +627,11 @@
     if (mode === 'map') {
       localStorage.setItem('companion.panelMode.v1', mode);
       try { window.WalkMap && window.WalkMap.activate() } catch {}
+      return;
+    }
+    if (mode === 'explore') {
+      localStorage.setItem('companion.panelMode.v1', mode);
+      try { window.Explore && window.Explore.activate() } catch {}
       return;
     }
     const kind = mode === 'gomoku' ? 'gomoku' : 'tictactoe';

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>闲聊</title>
-<link rel="stylesheet" href="/liao/style.css?v=20261201explore15">
+<link rel="stylesheet" href="/liao/style.css?v=20261201explore16">
 </head>
 <body>
 <div class="companion-layout" id="companion-layout">
@@ -170,7 +170,7 @@
           <button id="avatar-expand" class="gear" title="展开侧栏" hidden>ฅ</button>
           <button id="search" class="gear" title="搜索聊天记录">🔍</button>
           <button id="del-toggle" class="gear" title="管理消息（勾选后删除）">🗑</button>
-          <button id="new" class="gear" title="新对话">＋</button>
+          <button id="new" class="gear" title="新对话" hidden>＋</button>
           <button id="gear" class="gear" title="设置">⚙</button>
         </div>
       </div>
@@ -269,15 +269,15 @@
       </div>
     </div>
 
-    <div class="field">
+    <div class="field" hidden>
       <span>归档 <em class="tag">点一下切过去</em></span>
       <div id="threads" class="threads"></div>
     </div>
 
-    <div class="row-btns">
-      <button id="copy">复制对话</button>
-      <button id="save" class="primary">好</button>
-      <button id="reset">清空全部</button>
+    <div class="row-btns" hidden>
+      <button id="copy" hidden>复制对话</button>
+      <button id="save" class="primary" hidden>好</button>
+      <button id="reset" hidden>清空全部</button>
     </div>
   </div>
 </aside>
@@ -299,8 +299,8 @@
 <link rel="stylesheet" href="/liao/vendor/maplibre-gl.css">
 <script src="/liao/vendor/maplibre-gl.js?v=20261127fog2"></script>
 <script src="/liao/walkmap.js?v=20261130explore"></script>
-<script src="/liao/explore.js?v=20261201explore15"></script>
-<script src="/liao/app.js?v=20261201explore15"></script>
+<script src="/liao/explore.js?v=20261201explore16"></script>
+<script src="/liao/app.js?v=20261201explore16"></script>
 <script>
   // 华为浏览器切回时可能回收页面进程；缓存页面壳，恢复后先把本地对话画出来。
   if ('serviceWorker' in navigator) {

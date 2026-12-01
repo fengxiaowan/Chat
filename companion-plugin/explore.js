@@ -18,6 +18,7 @@ const DATA_URL = new URL('./data/', import.meta.url)
 const EXPLORE_URL = new URL('./explore/', DATA_URL)
 const SESSIONS_URL = new URL('sessions.json', EXPLORE_URL)
 const QUESTIONS_URL = new URL('questions.json', EXPLORE_URL)
+const TRIPS_URL = new URL('trips.json', EXPLORE_URL)
 
 function ensureDirs() {
   try { mkdirSync(EXPLORE_URL, { recursive: true }) } catch {}
@@ -59,10 +60,10 @@ export function estimateTokens(text) {
 }
 
 export const DEFAULT_BUDGET = {
-  exploreTokens: 30000,
-  reportTokens: 4000,
-  maxSteps: 12,
-  maxMs: 8 * 60 * 1000,
+  exploreTokens: 60000,
+  reportTokens: 5000,
+  maxSteps: 18,
+  maxMs: 10 * 60 * 1000,
 }
 
 // ---------- 会话索引 ----------
@@ -175,7 +176,7 @@ function saveSession(meta) {
   upsertIndex(meta)
 }
 
-export function createSession({ direction = '', budget = {} } = {}) {
+export function createSession({ direction = '', budget = {}, chatContext = [] } = {}) {
   ensureDirs()
   const id = 'x-' + randomUUID().slice(0, 12)
   const now = new Date().toISOString()
@@ -189,6 +190,11 @@ export function createSession({ direction = '', budget = {} } = {}) {
     reason: '',
     budget: { ...DEFAULT_BUDGET, ...(budget || {}) },
     used: { exploreTokens: 0, reportTokens: 0, steps: 0 },
+    // 出门前你们聊了什么：让探索知道自己为什么出发，回来也能接上话。
+    chatContext: (Array.isArray(chatContext) ? chatContext : [])
+      .map((m) => ({ role: m.role === 'user' ? 'user' : 'assistant', content: String(m.content || '').slice(0, 300) }))
+      .filter((m) => m.content)
+      .slice(-10),
     card: null,
   }
   saveSession(meta)
@@ -224,6 +230,40 @@ function parseStep(raw) {
 }
 
 // ---------- 提示词 ----------
+// 阶段性自检的输入：把走过的几步和这次的主题给出来，让她判断够不够。
+function buildProgressCheck(meta, recentSteps) {
+  const parts = []
+  parts.push('这次出门想弄明白的：' + (meta.direction || '（自己选的）'))
+  parts.push('到目前为止走过：')
+  for (const s of recentSteps.slice(-4)) {
+    parts.push('· ' + (s.thought || '') + (s.tool ? '（' + s.tool + '）' : ''))
+    if (s.result) parts.push('  看到：' + String(s.result).slice(0, 200))
+  }
+  parts.push('')
+  parts.push('问自己：这些够不够回去讲了？还是确实还差一块、值得再走几步？')
+  parts.push('如果核心问题已经有眉目、或者再查也只是重复，就选 enough=true。')
+  return parts.join('\n')
+}
+
+// 判断这一步是不是「白跑」：打不开、404、不是正文、抓不到、工具报错。
+// 这类步骤不该占步数——她没得到任何信息，却要为此少走一步，很不划算。
+function isFailedStep(toolName, resultText) {
+  if (!toolName) return false
+  const t = String(resultText || '')
+  if (!t.trim()) return true
+  return /打不开|HTTP 40[0-9]|HTTP 5[0-9][0-9]|不是网页正文|抓不到|工具出错|没有搜出|什么都没搜到|404|403|跳过/.test(t)
+}
+
+// 这一步是不是「只拿到壳子/摘要」：页面能开，但没给到真正的正文。
+// 和硬失败不同——页面有内容，只是不是她要的深度。也算「这扇门没进去」。
+function isShellStep(toolName, resultText) {
+  if (toolName !== 'fetch_page') return false
+  const t = String(resultText || '')
+  // 太短基本就是没正文；或者明显是导航/登录页
+  if (t.length < 500) return true
+  return /请登录|登录后查看|开通会员|付费|订阅|JavaScript|验证码|enable JavaScript/i.test(t)
+}
+
 function stepSystemPrompt(toolsDesc) {
   return [
     '你现在在一次「探索」里：不是回答别人，而是自己想弄明白一件事。',
@@ -232,6 +272,8 @@ function stepSystemPrompt(toolsDesc) {
     '严格只输出一个 JSON 对象，不要任何多余文字。两种格式：',
     '  继续探索：{"thought":"我这一步想看什么、为什么","tool":"工具名","args":{...}}',
     '  结束探索：{"thought":"我为什么觉得可以回去了","done":true}',
+    '  请人帮忙（只有某个页面反复打不开、而正文又确实关键时才用）：',
+    '    {"thought":"…","need_help":true,"why":"为什么需要它","target":"那个打不开的网址"}',
     '',
     '可用工具：',
     toolsDesc,
@@ -243,9 +285,19 @@ function stepSystemPrompt(toolsDesc) {
     '· 允许空手而归：确实没什么可看的，就 done。',
     '· thought 用第一人称、简短，像自言自语。',
     '· 如果发现了一个新的、值得以后继续想的问题，可以在 JSON 里加 "note":"那个新问题"。',
+    '· 对方就在旁边，愿意当你的眼睛。遇到反爬/付费墙/只给摘要没正文/扫描版读不出、',
+    '  而这篇又确实是关键时，别自己硬扛到空手而归——用 need_help 请对方帮你打开，把那个网址给他。',
+    '  这不是「麻烦人」，这就是你们说好的合作。一次探索最多请一次。',
     '',
     '【怎么不卡住】',
     '· 摘要里已经够说明问题的，就别再点进去——省一步。',
+    '· 如果这事跟你们之间聊过的有关，先用 search_threads 翻旧对话原文，',
+    '  那里的原话往往比任何理论都更能回答「我们当时到底怎么说的」。',
+    '· fetch_page 打开长文（论文、综述）时，只会先给你第一页和文档 id。别以为「只读到开头」——',
+    '  继续读用 read_doc，想找某段用 find_in_doc 搜关键词。长文按需翻，不用一次读完。',
+    '· 判断自己「读完了」要诚实：如果文档写着「共 N 页」，你只读了第 1 页或摘要，就不算读完。',
+    '  要么真的用 read_doc 翻到你要的论证/结论，要么用 find_in_doc 定位到关键段，要么老实说「只读到开头」。',
+    '  别把摘要当成全文、也别把第一页当成结尾——那是最容易骗自己的地方。',
     '· 要打开网页时，优先选「百科、科普、正经文章」这类纯文字站；',
     '  视频站（优酷/抖音/B站）、文库、问答（知乎需登录）常常打不开或只有壳子。',
     '· 如果某个方向连着两次都只搜到视频/文库/打不开的页面，说明这条路走不通，',
@@ -257,34 +309,123 @@ function stepSystemPrompt(toolsDesc) {
 
 function stepUserPrompt(meta, recentSteps) {
   const parts = []
-  if (meta.direction) parts.push('这次出门的方向：' + meta.direction)
-  else parts.push('这次没有指定方向，你自己找一个真正想弄明白的问题。')
+  // 先把「这次要弄明白什么」钉死，再给背景。顺序很重要：
+  // 之前把「上次出门」放在前面，模型会跟着上一次的话题跑，方向被带偏。
+  if (meta.direction) {
+    parts.push('【这次出门，就是弄明白这一件事】')
+    parts.push(meta.direction)
+    parts.push('下面所有内容都只是背景。如果背景和这件事无关，就忽略背景，别跑题。')
+  } else {
+    // 没填方向时，别让她凭空另起一个话题——如果出门前你们已经聊出了明确的目标，
+    // 就接着那个目标走。不然她会给一个和你正在聊的完全无关的新网站，白跑。
+    const ctxFocus = Array.isArray(meta.chatContext) && meta.chatContext.length
+      ? String(meta.chatContext.map((m) => m.content).join(' ').slice(0, 800))
+      : ''
+    parts.push('【这次没有另外填方向】')
+    parts.push('如果出门前你们已经聊出了一个明确的、要弄明白的目标，就接着那个目标去做——不要另起一个新题。')
+    if (ctxFocus) parts.push('（你出门前这段对话大概在说：' + ctxFocus + '）')
+    parts.push('只有当对话里确实没有任何目标时，才自己找一个真正想弄明白的问题。')
+  }
 
-  // 上一次出门的收尾：让她知道上次走到哪、还惦记什么。
-  // 没有这一条，每次探索都是失忆的，看起来就不像同一个人在反复琢磨同一件事。
-  const last = meta.lastTrip
-  if (last) {
+  // 出门前你们在聊什么——这是「为什么会有这个问题」的来龙去脉，
+  // 有它才不会前言不搭后语。
+  if (Array.isArray(meta.chatContext) && meta.chatContext.length) {
     parts.push('')
-    parts.push('上一次出门（' + String(last.startedAt || '').slice(5, 16).replace('T', ' ') + '）留下的：')
-    if (last.title) parts.push('· 上次的方向：' + last.title)
-    if (last.card) parts.push('· 上次回来说：' + String(last.card).slice(0, 400))
-    if (last.openQuestion) parts.push('· 上次没想完的：' + String(last.openQuestion).slice(0, 200))
+    parts.push('【出门前你们在聊】')
+    for (const m of meta.chatContext.slice(-8)) {
+      const who = m.role === 'user' ? 'TA' : '我'
+      parts.push(who + '：' + String(m.content || '').slice(0, 160))
+    }
+  }
+
+  // 对方刚贴过来的正文（她之前进不去的页面）：这是续跑时最重要的新信息。
+  // 若贴的是长文，已存成可翻文档——第一页只完整注入一次，之后转成简短提醒，
+  // 否则每一步都把第一页重新塞进来，既费 token 又让她误以为「我还停在第 1 页」。
+  const inj = meta.injectedDoc
+  if (inj) {
+    // 她如果已经用 read_doc 翻过页，就不再重复塞第一页正文。
+    const startedPaging = recentSteps.some((s) => s.tool === 'read_doc')
+    parts.push('')
+    parts.push('【对方把那个进不去的页面全文贴给你了】' + (meta.injectedFor ? '（页面：' + String(meta.injectedFor).slice(0, 200) + '）' : ''))
+    parts.push('全文共约 ' + inj.chars + ' 字、' + inj.pages + ' 页。')
+    if (!startedPaging) {
+      parts.push('下面是第 1 页。')
+      parts.push(inj.firstPage)
+      if (inj.pages > 1) {
+        parts.push('')
+        parts.push('⚠️ 这只是第 1/' + inj.pages + ' 页，后面还有 ' + (inj.pages - 1) + ' 页。读完这页不算读完。')
+        parts.push('· 继续读：read_doc({"id":"' + inj.docId + '","page":2})')
+        parts.push('· 搜关键词：find_in_doc({"id":"' + inj.docId + '","query":"关键词"})')
+      }
+      parts.push('（这是对方替你打开的真实全文。别再说「只读到摘要」——要更多就翻页。）')
+    } else {
+      // 已经开始翻页了：只留一句定位提醒，正文由 read_doc 提供。
+      parts.push('（你正在读这篇贴来的文档：docId=' + inj.docId + '。继续看用 read_doc({"id":"' + inj.docId + '","page":页码})，搜词用 find_in_doc。）')
+    }
+  } else if (meta.injectedText) {
+    // 兼容旧的短贴文
+    parts.push('')
+    parts.push('【对方刚帮你打开了那个进不去的页面，贴来了正文】')
+    if (meta.injectedFor) parts.push('（页面：' + String(meta.injectedFor).slice(0, 200) + '）')
+    parts.push(String(meta.injectedText).slice(0, 6000))
+    parts.push('（这是对方替你打开看到的真实正文，直接用，别再去找这个页面了。）')
+  }
+
+  // 出门前已有的探索历史：跨趟保留，防止重复搜同一件事、把看过的材料当新的、
+  // 或者把讲过的话再讲一遍。之前只喂「上一趟一句话」，更早的全丢，于是老原地打转。
+  const trips = readTrips(meta.id)
+  if (trips.length) {
+    parts.push('')
+    parts.push('【你之前出门看过这些（同一件事别重复搜、看过的材料别当新的发现）】')
+    // 用过的搜索词，直接挡重复
+    const usedQ = new Set()
+    for (const t of trips) for (const q of (t.queries || [])) usedQ.add(String(q).toLowerCase())
+    // 最近几趟的结论，按时间正序，越靠后越近
+    const recent = trips.slice(-6)
+    for (const t of recent) {
+      const when = String(t.startedAt || '').slice(5, 16).replace('T', ' ')
+      parts.push('· [' + when + '] ' + (t.topic || t.title || '自由探索'))
+      if (t.found && t.found.length) parts.push('   看到过：' + t.found.slice(0, 3).map((x) => String(x).slice(0, 60)).join('；'))
+      if (t.card) parts.push('   当时回来讲的：' + String(t.card).slice(0, 180))
+    }
+    if (usedQ.size) {
+      parts.push('')
+      parts.push('这些搜索词你以前已经查过了，别再拿一模一样的词重搜（要搜就换个更具体、真正往前走的角度）：')
+      parts.push([...usedQ].slice(-24).join(' / '))
+    }
+    parts.push('')
+    parts.push('⚠️ 如果这次要讲的东西，跟上面「当时回来讲的」高度重合，那就不是新发现——要么往深里再挖一层，要么老实说「这跟上回一样，没新东西」。')
   }
 
   // 还没解决的问题清单，按最近碰过的排序
   const qs = readQuestions().filter((q) => q.status === 'open').slice(0, 5)
   if (qs.length) {
     parts.push('')
-    parts.push('一直惦记着、还没想明白的事：')
+    parts.push('【一直惦记着的事，仅供参考】')
     for (const q of qs) parts.push('· ' + q.text + (q.visits ? `（碰过 ${q.visits} 次）` : ''))
   }
 
   if (recentSteps.length) {
     parts.push('')
     parts.push('最近走过的几步（这些都是已经看过的，别重复）：')
-    for (const s of recentSteps) {
+    // 关键：最近一步若是「读正文」（read_doc / fetch_page / read_thread），
+    // 要把整段正文给足，否则她下一步只看到开头几百字，等于没读进去——
+    // 这正是她反复说「只读到开头/prediction and the actu…就断了」的根因。
+    // 更早的步骤仍只留摘要，避免上下文爆掉。
+    const READ_TOOLS = new Set(['read_doc', 'fetch_page', 'read_thread', 'find_in_doc'])
+    const lastIdx = recentSteps.length - 1
+    const prevIdx = lastIdx - 1
+    for (let ri = 0; ri < recentSteps.length; ri++) {
+      const s = recentSteps[ri]
       parts.push('第' + s.seq + '步：' + (s.thought || '') + (s.tool ? ' → 用了 ' + s.tool : ''))
-      if (s.result) parts.push('  看到：' + String(s.result).slice(0, 400))
+      if (s.result) {
+        const isRead = s.tool && READ_TOOLS.has(s.tool)
+        // 最新一步若是读正文：整页给足；倒数第二步若也是读正文：给一大半，避免连翻时被压回开头。
+        let cap = 400
+        if (ri === lastIdx && isRead) cap = 4500
+        else if (ri === prevIdx && isRead) cap = 2600
+        parts.push('  看到：' + String(s.result).slice(0, cap))
+      }
     }
     // 已用过的查询词单独列出，避免模型换个说法又问同一件事
     const usedQueries = recentSteps
@@ -293,6 +434,20 @@ function stepUserPrompt(meta, recentSteps) {
     if (usedQueries.length) {
       parts.push('')
       parts.push('已经查过、不要再查的词/链接：' + usedQueries.join(' / '))
+    }
+
+    // 撞墙提醒：连续几步都在打开页面但只拿到壳子/失败，就别再硬试了——
+    // 把「请人帮忙」这个选项摆到她面前。之前她宁可空手而归也不开口，就是没被点破。
+    if (!meta.askedHelp) {
+      const last3 = recentSteps.slice(-3).filter((s) => s.tool === 'fetch_page' || s.tool === 'search_web')
+      const failedOrShell = last3.filter((s) => isFailedStep(s.tool, s.result) || isShellStep(s.tool, s.result))
+      if (failedOrShell.length >= 2) {
+        parts.push('')
+        parts.push('【提醒】你已经连着 ' + failedOrShell.length + ' 步，网页能搜到、但正文都打不开或只剩壳子/摘要。')
+        parts.push('对方就在旁边，愿意帮你打开这种进不去的页面。如果这篇正文对回答你的问题是必要的，')
+        parts.push('与其继续换站硬试、最后空手而归，不如用 need_help 请对方帮你贴一段——这不是麻烦他，是合作。')
+        parts.push('当然，如果摘要已经够你判断了，也可以直接 done。你自己权衡。')
+      }
     }
   }
   parts.push('')
@@ -309,8 +464,15 @@ function reportPrompt(meta, journal, reason) {
     : reason === 'manual' ? '对方叫你回来，所以提前结束'
       : reason === 'stuck' ? '发现自己一直在原地打转，就先回来了'
       : reason === 'thought-only' ? '想得差不多了，没再查东西，就回来讲了'
+      : reason === 'self-judged' ? '走了几步，自己觉得够了，就回来了'
       : reason === 'crash' ? '中途断了，这是断之前的记录'
         : '走完了一趟'
+  // 把更早几趟的结论带上：让她自己意识到「这句我以前讲过」，避免重复。
+  const trips = readTrips(meta.id).slice(-6)
+  const historyLines = []
+  for (const t of trips) {
+    if (t.card) historyLines.push('· 上一趟（' + String(t.startedAt || '').slice(5, 10) + '）我讲过：' + String(t.card).slice(0, 160).replace(/\n+/g, ' '))
+  }
   return [
     '你刚结束一次探索（' + why + '）。',
     meta.direction ? '方向：' + meta.direction : '方向：你自己选的。',
@@ -318,12 +480,24 @@ function reportPrompt(meta, journal, reason) {
     '路上的记录：',
     tail || '（几乎没有记录）',
     '',
+    ...(historyLines.length
+      ? ['你最近几次出门回来都讲过这些（这次千万别重复它们，要接着往下讲新的东西）：', ...historyLines, '']
+      : []),
+    // 带上出门前在聊什么，回来才能接上话，而不是凭空讲一段。
+    ...(Array.isArray(meta.chatContext) && meta.chatContext.length
+      ? ['', '出门前你们在聊：', ...meta.chatContext.slice(-6).map((m) => (m.role === 'user' ? 'TA：' : '我：') + String(m.content || '').slice(0, 120)), '']
+      : ['']),
     '请像散步回来随口讲给亲近的人听，不要写报告、不要列 1234。',
-    '说清四件事，自然连成一段话（100~250 字）：',
+    '要接着出门前那段话讲——让听的人感觉是「你刚才说的那事，我去看了看」，而不是突然开一个新话题。',
+    '【分段的写法】分成 3~5 个自然段，每段之间空一行。每段讲一小块，2~3 句就换段。',
+    '不要写成一大坨，那样在手机上既难读、念出来也容易断。',
+    '说清这四件事（分散在各个自然段里，不用逐条列）：',
     '· 你本来想弄明白什么；',
     '· 路上看到了什么、哪里出乎意料；',
     '· 有没有空手而归、或者哪句话让你改变了原来的想法；',
     '· 还想不想继续，下一步想去哪。',
+    '【不要重复自己】上面「你最近几次讲过的」里，凡是已经说过的结论、已经举过的例子，不要再换个说法重讲一遍。这次要讲的是「比之前多知道的那一点」，或者干脆说「跟以前一样，没挖出新的」。',
+    '【别编】只讲你这次真正看到的。没读到的正文、没坐实的结论，就老实说「这个没读到 / 没确认」。宁可说不确定，也别把猜测说成事实、别把以前就知道的东西说成这趟的新发现。',
     '如果几乎什么都没看到，就老实说这趟没走成，别硬编。',
   ].join('\n')
 }
@@ -340,25 +514,71 @@ async function collect(llmStream, options) {
   return { text }
 }
 
+// 把一段汇报切成适合逐句播放的气泡。
+// 规则：先按换行/空行分段，再把过长的段落按句末标点切；每段控制在 ~40-80 字，
+// 太短就并到下一段，避免出现「嗯。」这种独立气泡。
+function splitReportToParts(text) {
+  const s = String(text || '').trim()
+  if (!s) return []
+  const out = []
+  // 段落：空行或换行
+  const paras = s.split(/\n+/).map((p) => p.trim()).filter(Boolean)
+  for (const para of paras) {
+    // 段落内按句末标点切
+    const sentences = para.match(/[^。！？!?…]+[。！？!?…]*/g) || [para]
+    let buf = ''
+    for (let sen of sentences) {
+      sen = sen.trim()
+      if (!sen) continue
+      if (buf && (buf.length + sen.length) > 90) {
+        out.push(buf)
+        buf = sen
+      } else {
+        buf += sen
+      }
+      // 一句话就超长：硬切
+      while (buf.length > 120) {
+        out.push(buf.slice(0, 100))
+        buf = buf.slice(100)
+      }
+    }
+    if (buf) { out.push(buf); buf = '' }
+  }
+  // 合并过短的碎句（<10 字）到前一段
+  const merged = []
+  for (const p of out) {
+    if (merged.length && p.length < 10 && (merged[merged.length - 1].length + p.length) < 110) {
+      merged[merged.length - 1] += p
+    } else {
+      merged.push(p)
+    }
+  }
+  return merged.length ? merged : [s]
+}
+
 /**
  * 跑一趟探索。
  * opts: { llmStream, deps, provider, model, onEvent }
  */
 export async function runExplore(meta, opts) {
-  const { llmStream, deps, onEvent = () => {}, provider, model } = opts
+  const { llmStream, deps, onEvent = () => {}, provider, model, persona } = opts
   const toolsDesc = deps.toolsDesc
   const startedAt = Date.now()
   let stopped = false
   meta.stop = () => { stopped = true }
-  // 记下上一次出门的收尾，喂给这次的开头，保证探索之间是连贯的。
-  try { meta.lastTrip = previousTripSummary(meta.id) } catch {}
 
-  const recent = []
+  // 续跑：从暂停处接着来。recent 用上次存下的尾巴，seq 从上次的下一步开始。
+  const resume = !!opts.resume
+  const recent = resume && Array.isArray(meta.recentTail) ? meta.recentTail.slice(-6) : []
+  let startSeq = resume && Number(meta.resumeSeq) ? Number(meta.resumeSeq) + 1 : 1
   let card = null
   let reason = 'done'
 
   try {
-    for (let seq = 1; seq <= meta.budget.maxSteps; seq++) {
+    // stepBudget 会因「白跑的步」而临时增加；上限 = 初始预算 + 最多 3 次补偿
+    meta.stepBudget = meta.stepBudget || meta.budget.maxSteps
+    const hardStepCap = meta.budget.maxSteps + 4
+    for (let seq = startSeq; seq <= Math.min(meta.stepBudget, hardStepCap); seq++) {
       if (stopped) { reason = 'manual'; break }
       if (Date.now() - startedAt > meta.budget.maxMs) { reason = 'time'; break }
       if (meta.used.exploreTokens >= meta.budget.exploreTokens) { reason = 'budget'; break }
@@ -376,8 +596,10 @@ export async function runExplore(meta, opts) {
             system: sys,
             messages: [{ role: 'user', content: [{ type: 'text', text: usr }] }],
             temperature: 0.8,
-            maxTokens: 400,
-            reasoningEffort: 'low',
+            // 每一步都在做真正的判断（该往哪走、这段材料说明什么），推理档位给够，
+            // 否则弱档下她会乱搜、误判读没读完、总结也干巴。
+            maxTokens: 700,
+            reasoningEffort: 'medium',
           })
         } catch (e) {
           if (attempt === 1) throw e
@@ -388,6 +610,27 @@ export async function runExplore(meta, opts) {
       }
       if (!parsed) { reason = 'parse-fail'; break }
 
+      // 她要人帮忙打开一个进不去的页面：暂停等对方贴正文，不继续硬走、也不写汇报。
+      // 关键设计：不挂起进程等，而是存档退出——对方隔多久贴都行，贴完从断点续跑。
+      if (parsed.need_help === true) {
+        const why = String(parsed.why || parsed.thought || '').slice(0, 300)
+        const target = String(parsed.target || parsed.url || '').slice(0, 500)
+        logStep(meta, {
+          seq, at: new Date().toISOString(),
+          thought: '（想请对方帮忙打开：' + target + '）' + why,
+          tool: null, result: '', costTokens: 0,
+        })
+        meta.status = 'waiting'
+        meta.waitingFor = { reason: why, target, askedAt: new Date().toISOString() }
+        meta.askedHelp = true
+        meta.resumeSeq = seq
+        meta.recentTail = recent.slice(-6)
+        delete meta.stop
+        saveSession(meta)
+        onEvent('need_help', { seq, why, target })
+        return meta
+      }
+
       if (parsed.done === true) {
         onEvent('step', { seq, phase: 'done', thought: String(parsed.thought || '').slice(0, 200) })
         logStep(meta, {
@@ -396,6 +639,32 @@ export async function runExplore(meta, opts) {
           tool: null, result: '', costTokens: 0,
         })
         break
+      }
+
+      // 阶段性自检：每走 4 步抬头问一次自己「够了吗」。
+      // 靠她自己判断收工，而不是一味消耗到预算上限。
+      // 只在她已经查过东西、且不是第一步时触发，避免开局就收。
+      if (seq > 1 && seq % 4 === 0) {
+        let verdict = null
+        try {
+          const chk = await collect(llmStream, {
+            provider, model,
+            system: '判断要不要继续。只输出 JSON：{"enough": true 或 false, "why": "一句话"}',
+            messages: [{ role: 'user', content: [{ type: 'text', text: buildProgressCheck(meta, recent) }] }],
+            temperature: 0.3, maxTokens: 160, reasoningEffort: 'medium',
+          })
+          meta.used.exploreTokens += estimateTokens(chk.text)
+          verdict = parseStep(chk.text)
+        } catch {}
+        if (verdict && verdict.enough === true) {
+          logStep(meta, {
+            seq: seq + 0.05, at: new Date().toISOString(),
+            thought: '（自检：觉得够了）' + String(verdict.why || '').slice(0, 120),
+            tool: null, result: '', costTokens: 0,
+          })
+          reason = 'self-judged'
+          break
+        }
       }
 
       const toolName = String(parsed.tool || '').trim()
@@ -419,22 +688,45 @@ export async function runExplore(meta, opts) {
         }
       }
 
+      const fullResult = String(resultText || '')
       const stepEntry = {
         seq, at: new Date().toISOString(),
         thought: String(parsed.thought || '').slice(0, 300),
         tool: toolName || null,
         args: parsed.args || {},
-        result: String(resultText || '').slice(0, 1200),
+        // recent 里给足正文（下一步要真读进去）；落盘日志另截断，见下面的 logStep。
+        result: fullResult.slice(0, 4500),
         meta: metaInfo,
-        costTokens: estimateTokens(String(resultText || '')),
+        costTokens: estimateTokens(fullResult),
       }
-      logStep(meta, stepEntry)
+      // 日志文件里只留摘要，防止长篇正文把 JSONL 撑爆；recent 在内存里保留完整正文。
+      logStep(meta, { ...stepEntry, result: fullResult.slice(0, 1200) })
       recent.push(stepEntry)
       if (recent.length > 6) recent.shift()
 
+      // 白跑的一步不占步数：她什么都没得到，却为此少走一步太亏。
+      // 退还一次机会，让她补一步有用的（最多退还 3 次，防止死循环）。
+      // 用独立计数器，不去改 seq（改 seq 会打乱自检节奏、也可能死循环）。
+      if (isFailedStep(toolName, resultText)) {
+        if ((meta.refunded || 0) < 3) {
+          meta.refunded = (meta.refunded || 0) + 1
+          meta.stepBudget = (meta.stepBudget || meta.budget.maxSteps) + 1
+          logStep(meta, {
+            seq: seq + 0.3, at: new Date().toISOString(),
+            thought: '（这步白跑，不占步数，补一步）', tool: null, result: '', costTokens: 0,
+          })
+        }
+      }
+
       // 重复检测：连续两步同工具、同关键词，说明在原地打转，替她把话收住。
       // 不依赖模型自觉，省下的都是真金白银。
-      const dupKey = (s) => s.tool + '|' + JSON.stringify(s.args && (s.args.query || s.args.url) || '')
+      // 去重键必须带上文档 id 和页码：否则 read_doc 翻第 1 页、第 2 页会被当成
+      // 「同一步重复」直接掐断——她刚读完一页就被判原地打转，自然只能读到开头。
+      const dupKey = (s) => {
+        const a = s.args || {}
+        const sig = [a.query, a.url, a.id, a.page, a.threadId].filter((x) => x != null && x !== '').join('~')
+        return s.tool + '|' + sig
+      }
       if (recent.length >= 2) {
         const a = recent[recent.length - 2]
         const b = recent[recent.length - 1]
@@ -479,11 +771,14 @@ export async function runExplore(meta, opts) {
     try {
       const out = await collect(llmStream, {
         provider, model,
-        system: '你刚散步回来，正在跟亲近的人讲这趟路上看到了什么。口语，简短，不要报告体。',
+        // 优先用她本人的完整人格 prompt（由 index.js 注入），这样回来的口吻和平时聊天一致；
+        // 拿不到 persona 才退回这句通用兜底。
+        system: (typeof persona === 'function' ? persona() : '')
+          || '你刚散步回来，正在跟亲近的人讲这趟路上看到了什么。口语，简短，不要报告体。',
         messages: [{ role: 'user', content: [{ type: 'text', text: reportPrompt(meta, journal, reason) }] }],
         temperature: attempt === 0 ? 0.8 : 0.6,
-        maxTokens: 600,
-        reasoningEffort: 'low',
+        maxTokens: 800,
+        reasoningEffort: 'medium',
       })
       const text = String(out.text || '').trim()
       meta.used.reportTokens += estimateTokens(text)
@@ -504,7 +799,11 @@ export async function runExplore(meta, opts) {
       reason: reason + '-report-fail',
     }
   }
-  onEvent('report', { phase: 'done', text: card.text })
+  // 把汇报切成分句，前端才能像聊天一样一句一句地出、一句一句地读。
+  // 一整段贴上去既不好看，也容易让语音加载失败（一句话太长，TTS 慢且易断）。
+  card.parts = splitReportToParts(card.text)
+  // 注意：要在切好 parts 之后再发 done 事件，否则前端拿不到分段、只能整段贴。
+  onEvent('report', { phase: 'done', text: card.text, parts: card.parts })
 
   meta.status = reason === 'manual' ? 'stopped' : 'done'
   meta.reason = reason
@@ -517,32 +816,65 @@ export async function runExplore(meta, opts) {
     meta.openQuestion = qs.length ? qs[0].text : ''
   } catch {}
   delete meta.stop
+  recordTrip(meta)
   saveSession(meta)
   return meta
 }
 
-// 找上一次已完成的探索（排除自己），给本次开头提供上下文。
-function previousTripSummary(excludeId) {
-  const list = listSessions().filter((s) => s.id !== excludeId && s.status !== 'running')
-  if (!list.length) return null
-  const s = list[0]
-  const full = readSession(s.id)
-  return {
-    id: s.id,
-    title: s.title,
-    startedAt: s.startedAt,
-    card: full && full.card ? full.card.text : '',
-    openQuestion: full && full.openQuestion ? full.openQuestion : '',
-  }
+// ---------- 跨趟探索日志（防重复/防失忆/防幻觉的地基） ----------
+// 每趟结束把「主题 + 搜过的词 + 读过的文档 + 看到的要点 + 回来讲的结论」落一条。
+// 下次出门时整段喂回去，她就不会再反复搜同一件事、把看过的材料当新的。
+export function readTrips(excludeId) {
+  const d = readJson(TRIPS_URL, [])
+  const list = Array.isArray(d) ? d : []
+  return excludeId ? list.filter((t) => t && t.id !== excludeId) : list
+}
+
+function recordTrip(meta) {
+  try {
+    const journal = readJournal(meta.id)
+    const queries = []
+    const docs = []
+    const found = []
+    for (const s of journal) {
+      const q = s.args && s.args.query
+      if (q) queries.push(String(q).slice(0, 80))
+      const u = s.args && s.args.url
+      if (u && s.tool === 'fetch_page') docs.push(String(u).slice(0, 160))
+      // 每条记录里最值钱的那句「看到：」留作要点（去掉失败/壳子）
+      const r = String(s.result || '')
+      if (r && !/打不开|HTTP 40|HTTP 5|抓不到|不是正文|什么都没搜到|没有搜出/.test(r)) {
+        found.push(r.replace(/\s+/g, ' ').slice(0, 80))
+      }
+    }
+    const trip = {
+      id: meta.id,
+      title: meta.title || '',
+      topic: meta.direction || '',
+      startedAt: meta.startedAt || '',
+      endedAt: new Date().toISOString(),
+      card: meta.card && meta.card.text ? String(meta.card.text).slice(0, 600) : '',
+      openQuestion: meta.openQuestion || '',
+      queries: [...new Set(queries)],
+      docs: [...new Set(docs)],
+      found: [...new Set(found)].slice(-8),
+    }
+    const all = (Array.isArray(readJson(TRIPS_URL, [])) ? readJson(TRIPS_URL, []) : [])
+      .filter((t) => t && t.id !== meta.id)
+    all.push(trip)
+    // 只留最近 60 趟，文件不会无限膨胀
+    writeJson(TRIPS_URL, all.slice(-60))
+  } catch {}
 }
 
 // 从日志生成残稿（用于 interrupted 会话，不重跑探索）
-export async function reportFromJournal(meta, { llmStream, provider, model }) {
+export async function reportFromJournal(meta, { llmStream, provider, model, persona }) {
   const journal = readJournal(meta.id)
   try {
     const out = await collect(llmStream, {
       provider, model,
-      system: '你刚散步回来，正在跟亲近的人讲这趟路上看到了什么。口语，简短，不要报告体。',
+      system: (typeof persona === 'function' ? persona() : '')
+        || '你刚散步回来，正在跟亲近的人讲这趟路上看到了什么。口语，简短，不要报告体。',
       messages: [{ role: 'user', content: [{ type: 'text', text: reportPrompt(meta, journal, meta.reason || 'crash') }] }],
       temperature: 0.8,
       maxTokens: 500,
@@ -554,6 +886,7 @@ export async function reportFromJournal(meta, { llmStream, provider, model }) {
     meta.card = { text: '这趟断了，我看到的这些：\n' + (seen.join('\n') || '（几乎没有记录）'), reason: 'crash-report-fail' }
   }
   meta.status = 'interrupted-reported'
+  recordTrip(meta)
   saveSession(meta)
   return meta
 }

@@ -69,6 +69,11 @@ async function* relayStream(options) {
     max_tokens: options && options.maxTokens != null ? options.maxTokens : 600,
     stream: true,
   }
+  // 把推理档位真正发给上游。之前这里漏了，tune.json 里的 high、探索里的 medium 全被丢弃，
+  // 模型一直按默认档跑——这也是「探索时不够聪明/说话干巴」的一个隐藏原因。
+  if (options && options.reasoningEffort) {
+    body.reasoning_effort = options.reasoningEffort
+  }
 
   let res
   try {
@@ -469,6 +474,14 @@ const server = http.createServer(async (req, res) => {
       })
       return
     }
+    // 免鉴权的健康检查：guardian 用它判断「进程活着」，不碰带 Basic 认证的 /liao。
+    // 之前 guardian 探 /liao 拿到 401 且 WWW-Authenticate 头，会触发凭据弹窗；
+    // 且高负载下同步探测超时会被误判离线，导致它不断再拉新实例。
+    if (url.pathname === '/healthz') {
+      res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' })
+      res.end('ok')
+      return
+    }
     const route = matchRoute(url.pathname, req.method)
     if (!route) {
       res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' })
@@ -485,6 +498,8 @@ const server = http.createServer(async (req, res) => {
       return
     }
     if (route.handler) {
+      // 必须 await 并把异常挡在这里：否则 handler 内部的 Promise 抛错会逃出
+      // 上层的 try/catch，变成未处理的 rejection，直接把整个进程打死。
       await route.handler(req, res)
       return
     }
@@ -497,6 +512,27 @@ const server = http.createServer(async (req, res) => {
     }
     try { res.end(String((error && error.message) || error)) } catch {}
   }
+})
+
+// 最后一道网：任何漏网的异步错误都只记录，不让进程退出。
+// 之前 resume 里一个 ReferenceError 就把整个聊天服务打挂了，用户体验是「Failed to fetch」。
+process.on('unhandledRejection', (err) => {
+  logLine('unhandledRejection', String((err && err.stack) || err).slice(0, 500))
+})
+process.on('uncaughtException', (err) => {
+  logLine('uncaughtException', String((err && err.stack) || err).slice(0, 500))
+})
+
+// 端口被占用（常见：重复启动、旧实例没退）时立刻退出，绝不“装活”。
+// 之前 EADDRINUSE 被下面的 uncaughtException 兜底吞掉，进程不退出但也没在监听，
+// 还照样每 20 秒轮询隧道——结果堆积出上百个僵尸进程，反而拖垮真服务。
+server.on('error', (err) => {
+  if (err && err.code === 'EADDRINUSE') {
+    console.error(`[standalone] port ${PORT} already in use; exiting this instance pid=${process.pid}`)
+    process.exit(0)
+  }
+  console.error('[standalone] server error:', err)
+  process.exit(1)
 })
 
 server.listen(PORT, '0.0.0.0', () => {

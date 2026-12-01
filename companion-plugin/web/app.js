@@ -88,6 +88,36 @@
   let ctrl = null;
   let saveTimer = null;
 
+  // 给「探索」模块用的桥：把聊天的上下文借给它，并把探索的收获说回聊天。
+  // 这样探索和聊天共用同一段对话，不再像两个人。
+  window.CompanionContext = {
+    recent(n = 10) {
+      return (S.history || [])
+        .filter((m) => m && typeof m.content === 'string' && m.content.trim())
+        .slice(-n)
+        .map((m) => ({ role: m.role, content: m.content.slice(0, 300) }))
+    },
+    returnFromExplore(text, parts) {
+      const t = String(text || '').trim()
+      if (!t) return
+      // 分成几段接回聊天：一段一个气泡、逐句朗读。
+      // 一整段贴上去既没朗读，长句 TTS 也更容易失败。
+      const list = Array.isArray(parts) && parts.length ? parts.filter(Boolean) : [t]
+      const baseTs = Date.now()
+      list.forEach((piece, i) => {
+        const ts = baseTs + i
+        // 历史里存整段（保证聊天上下文完整），气泡上分段
+        if (i === 0) S.history.push({ role: 'assistant', content: t, ts, meta: { explore: true } })
+        const el = addBubble('assistant', piece, undefined, undefined, ts)
+        enqueueTts(piece, el)
+      })
+      try { renderRegenBtns() } catch {}
+      scheduleSave(300)
+      updateUsage()
+      S.lastExplore = { text: t, ts: baseTs }
+    },
+  }
+
   // 重生成状态：只针对「最新一轮」，不碰更早的对话
   // round = {
   //   userTs:    我这句的时间戳（骰子按钮挂在它下面）
@@ -703,7 +733,7 @@
   })
 
   // 默认打开五子棋（常用）
-  const VALID_MODES = ['game', 'gomoku', 'xiangqi', 'memo', 'draw', 'album', 'map', 'avatar']
+  const VALID_MODES = ['game', 'gomoku', 'xiangqi', 'memo', 'draw', 'album', 'map', 'avatar', 'explore']
   const storedMode = localStorage.getItem('companion.panelMode.v1')
   const savedMode = VALID_MODES.includes(storedMode) ? storedMode : 'gomoku'
   localStorage.setItem('companion.panelMode.v1', savedMode)
@@ -2341,6 +2371,12 @@
   }
 
   function makeBubble(role, text, imgs, meta, ts) {
+    // 「她想去看看」的探索提议卡：作为历史的一部分渲染，刷新/重载/跨设备都能还原。
+    // 以前这张卡只是 appendChild 到 DOM、不进 S.history，任何一次 renderAll 都会把它抹掉，
+    // 手机上重新加载更频繁，所以经常「看不到探索卡请求」。
+    if (meta && meta.exploreProposal) {
+      return buildExploreProposal({ role, content: text, ts, meta })
+    }
     const row = document.createElement('div');
     row.className = 'row' + (role === 'user' ? ' mine' : '') + (role === 'err' ? ' err' : '');
     if (ts) row.dataset.ts = String(ts);
@@ -2455,6 +2491,99 @@
     d.className = 'divider';
     d.textContent = text;
     list.appendChild(d);
+  }
+  // 她提议出门探索时，在聊天流里放一张可确认的卡片。
+  // 只有点了「出门」才真的让她走，避免她擅自跑掉。
+  // 关键：这张卡要进 S.history（带 exploreProposal 标记），否则任何一次 renderAll
+  // 都会把它抹掉——手机重新加载更频繁，所以以前手机上经常看不到这张卡。
+  function queueExploreCard(topic) {
+    const ts = Date.now()
+    const msg = {
+      role: 'assistant',
+      content: '（她想去探索：' + topic + '）',
+      ts,
+      meta: { exploreProposal: { topic, state: 'pending', at: ts } },
+    }
+    S.history.push(msg)
+    const row = buildExploreProposal(msg)
+    if (row) { list.appendChild(row); scrollBottom() }
+    scheduleSave(200)
+    updateUsage()
+  }
+
+  // 按消息状态画一张探索提议卡。msg.meta.exploreProposal = { topic, state, at }
+  // state: pending（待确认）| launched（已出门）| dismissed（先不去了）
+  function buildExploreProposal(msg) {
+    const info = (msg && msg.meta && msg.meta.exploreProposal) || {}
+    const topic = info.topic || ''
+    const ts = msg && msg.ts
+    const row = document.createElement('div')
+    row.className = 'row explore-proposal-row'
+    if (ts) row.dataset.ts = String(ts)
+    const card = document.createElement('div')
+    card.className = 'explore-proposal'
+    const label = document.createElement('div')
+    label.className = 'explore-proposal-label'
+    const q = document.createElement('div')
+    q.className = 'explore-proposal-topic'
+    q.textContent = topic
+    const actions = document.createElement('div')
+    actions.className = 'explore-proposal-actions'
+
+    const setState = (next) => {
+      info.state = next
+      const i = S.history.findIndex((m) => String(m && m.ts) === String(ts))
+      if (i >= 0) {
+        S.history[i].meta = S.history[i].meta || {}
+        S.history[i].meta.exploreProposal = info
+      }
+      scheduleSave(150)
+    }
+
+    const render = () => {
+      const state = info.state || 'pending'
+      actions.innerHTML = ''
+      card.classList.remove('dismissed', 'launched')
+      if (state === 'pending') {
+        label.textContent = '她想去看看'
+        const go = document.createElement('button')
+        go.type = 'button'; go.className = 'explore-proposal-go'; go.textContent = '让她出门'
+        const skip = document.createElement('button')
+        skip.type = 'button'; skip.className = 'explore-proposal-skip'; skip.textContent = '先不用'
+        go.addEventListener('click', () => {
+          setState('launched')
+          // 直接开一趟探索：切到探索页签，把主题填进输入框并出发
+          S.queue.push('（我出门去看看：' + topic + '）')
+          try { runExploreFromChat(topic) } catch {}
+          render()
+        })
+        skip.addEventListener('click', () => { setState('dismissed'); render() })
+        actions.appendChild(go)
+        actions.appendChild(skip)
+      } else if (state === 'launched') {
+        label.textContent = '出门去了…'
+        card.classList.add('launched')
+      } else {
+        label.textContent = '（先不去了）'
+        card.classList.add('dismissed')
+      }
+    }
+    render()
+
+    card.appendChild(label)
+    card.appendChild(q)
+    card.appendChild(actions)
+    row.appendChild(card)
+    return row
+  }
+  // 从聊天卡片发起探索：切到探索页签，让用户能看到进度，再开始
+  function runExploreFromChat(topic) {
+    const tab = document.querySelector('.mode-tab[data-mode="explore"]')
+    if (tab) tab.click()
+    // 等页签渲染出来再开始，否则输入框/进度区还没显示
+    setTimeout(() => {
+      if (window.Explore && window.Explore.startFromChat) window.Explore.startFromChat(topic)
+    }, 80)
   }
   function showTyping() {
     if (S.typing) return;
@@ -2866,7 +2995,20 @@
               got += 1;
               // 检测她往纸上写的标记：这行落便签，其余正常显示
               const writeMatch = String(evt.text).match(/✍纸上[:：]\s*([\s\S]+?)(?:[。！？]|$)/);
-              if (writeMatch && writeMatch[1] && writeMatch[1].trim()) {
+              // 检测她提议出门探索：这行变成一张可确认的卡片，点了我才真的让她出门
+              // 兼容两种写法：带 ✍ 的，和模型直接写「探索：」的（它常常漏掉符号）。
+              // 只在「整行以 探索： 开头」时认，避免正文里偶尔出现这个词就误判。
+              const exploreMatch = String(evt.text).match(/^\s*(?:✍\s*)?探索[:：]\s*([^\n]+)$/m);
+              if (exploreMatch && exploreMatch[1] && exploreMatch[1].trim()) {
+                const topic = exploreMatch[1].trim();
+                // 去掉标记本身，前面若还有话就照常说
+                const rest = String(evt.text).replace(exploreMatch[0], '').trim();
+                if (rest) {
+                  S.queue.push(rest);
+                  if (autoPlay) prefetchTts(rest);
+                }
+                queueExploreCard(topic);
+              } else if (writeMatch && writeMatch[1] && writeMatch[1].trim()) {
                 const written = writeMatch[1].trim();
                 applyMemoWrite(written);
                 // 同时以气泡形式提示用户，让她写的内容可见

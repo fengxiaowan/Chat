@@ -7,14 +7,100 @@
  *   meta  —— 给日志/前端展示用的结构化信息（可选）
  */
 import { readFileSync, readdirSync } from 'node:fs'
+import { execFile } from 'node:child_process'
+import { writeFileSync, mkdtempSync, rmSync, mkdirSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join as joinPath } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { createHash } from 'node:crypto'
+
+// ---------- 文档库 ----------
+// fetch_page 不再一次性截断长文，而是把全文存进文档库，返回第一块 + 文档 id。
+// 这样长文（英文综述那种）她可以自己翻页、自己搜关键词，不用我替她判断哪段重要。
+const DOCS_DIR = fileURLToPath(new URL('./data/explore-docs/', import.meta.url))
+function ensureDocsDir() { try { mkdirSync(DOCS_DIR, { recursive: true }) } catch {} }
+
+function saveDoc(url, fullText) {
+  ensureDocsDir()
+  const id = createHash('sha1').update(url + '\n' + fullText.slice(0, 200)).digest('hex').slice(0, 12)
+  const f = joinPath(DOCS_DIR, id + '.json')
+  try {
+    writeFileSync(f, JSON.stringify({ id, url, text: fullText, savedAt: new Date().toISOString() }), 'utf8')
+  } catch {}
+  return id
+}
+
+function loadDoc(id) {
+  try {
+    return JSON.parse(readFileSync(joinPath(DOCS_DIR, String(id).replace(/[^a-z0-9]/gi, '') + '.json'), 'utf8'))
+  } catch { return null }
+}
+
+const DOC_CHUNK = 4000   // 每次翻一页给多少字
+
+// 对方贴来的全文，也存成可翻文档（和 fetch_page 长文同一套）。
+// 之前把贴文截到 6000 字，长论文后半段直接被砍掉，她会误以为读完了。
+export function savePastedDoc(text, label) {
+  const full = String(text || '')
+  if (!full.trim()) return null
+  const id = saveDoc('pasted://' + String(label || 'paste'), full)
+  return { docId: id, pages: Math.max(1, Math.ceil(full.length / DOC_CHUNK)), chars: full.length }
+}
+
+const PDF_PYTHON = 'C:\\Users\\lyy44\\.dsh\\dsh-runtimes\\dsh-primary-runtime\\dependencies\\python\\python.exe'
+
+// 从 PDF 抽文字。文字版 PDF 能读；扫描版（纯图片）抽不出字，要如实说明，
+// 别让她以为是自己找错了。
+function extractPdfText(buf) {
+  return new Promise((resolve) => {
+    let dir = null
+    try {
+      dir = mkdtempSync(joinPath(tmpdir(), 'explore-pdf-'))
+      const f = joinPath(dir, 'doc.pdf')
+      writeFileSync(f, buf)
+      const script = [
+        'import sys',
+        'from pypdf import PdfReader',
+        'r = PdfReader(sys.argv[1])',
+        'parts = []',
+        'for p in r.pages[:8]:',
+        '    parts.append(p.extract_text() or "")',
+        'sys.stdout.reconfigure(encoding="utf-8")',
+        'print("".join(parts))',
+      ].join('\n')
+      execFile(PDF_PYTHON, ['-c', script, f], { timeout: 25000, maxBuffer: 8 * 1024 * 1024, windowsHide: true },
+        (err, stdout) => {
+          try { if (dir) rmSync(dir, { recursive: true, force: true }) } catch {}
+          if (err) return resolve({ ok: false, text: '' })
+          resolve({ ok: true, text: String(stdout || '') })
+        })
+    } catch {
+      try { if (dir) rmSync(dir, { recursive: true, force: true }) } catch {}
+      resolve({ ok: false, text: '' })
+    }
+  })
+}
 
 const MAX_WEB_RESULTS = 8
-const MAX_PAGE_CHARS = 6000
+const MAX_PAGE_CHARS = 12000
 const MAX_MEMORY_HITS = 5
 
 const truncate = (s, n) => {
   const t = String(s || '').replace(/\s+/g, ' ').trim()
   return t.length > n ? t.slice(0, n) + '…' : t
+}
+
+// 这些站点的正文要么要付费/登录，要么只有几百字预览，点进去等于白跑。
+// 在搜索结果里就标出来，让模型别浪费步数。
+const PAYWALL_HOSTS = [
+  'book118.com', 'renrendoc.com', 'docin.com', 'doc88.com', 'wenku.baidu.com',
+  'zhihu.com', 'xiaohongshu.com', 'douban.com', 'weibo.com',
+]
+function isPaywall(url) {
+  try {
+    const h = new URL(url).hostname
+    return PAYWALL_HOSTS.some((x) => h === x || h.endsWith('.' + x))
+  } catch { return false }
 }
 
 function decodeEntities(s) {
@@ -47,42 +133,53 @@ function stripTags(html) {
  */
 function extractMainText(html) {
   const s = String(html || '')
-  // 1) 语义标签优先
-  for (const re of [
-    /<article[^>]*>([\s\S]*?)<\/article>/i,
-    /<main[^>]*>([\s\S]*?)<\/main>/i,
-    /<div[^>]+(?:id|class)="[^"]*(?:content|article|post|main|entry)[^"]*"[^>]*>([\s\S]*?)<\/div>/i,
-  ]) {
-    const m = s.match(re)
-    if (m) {
-      const t = stripTags(m[1]).replace(/\s+/g, ' ').trim()
-      // 太短说明抓错了容器（比如只是个空壳），继续找下一个
-      if (t.length > 200) return t
+  // 先砍掉整块噪音区：导航/页眉/页脚/侧栏/面包屑。这些是「看起来有字、其实是壳」的元凶。
+  const cleaned = s
+    .replace(/<nav[\s\S]*?<\/nav>/gi, ' ')
+    .replace(/<header[\s\S]*?<\/header>/gi, ' ')
+    .replace(/<footer[\s\S]*?<\/footer>/gi, ' ')
+    .replace(/<aside[\s\S]*?<\/aside>/gi, ' ')
+    .replace(/<form[\s\S]*?<\/form>/gi, ' ')
+    .replace(/<ul[^>]*class="[^"]*(?:menu|nav|breadcrumb|outline)[^"]*"[\s\S]*?<\/ul>/gi, ' ')
+
+  // 1) 按段落聚合：正文的主体几乎由 <p> 构成，导航很少用 <p>。
+  //    这比「取第一个大容器」可靠得多——不会因为 article 开头是菜单就中招。
+  //    只取长度 >= 40 的段落（短句多是按钮/标签/菜单项）。
+  const paras = [...cleaned.matchAll(/<p[^>]*>([\s\S]*?)<\/p>/gi)]
+    .map((m) => stripTags(m[1]).replace(/\s+/g, ' ').trim())
+    .filter((t) => t.length >= 40)
+  const paraText = paras.join('\n').trim()
+  // 段落总文本够长，基本就是正文了
+  if (paraText.length >= 400) return paraText
+
+  // 2) 语义标签：article/main，但要挑「文本密度」最高的那个，不是第一个。
+  let best = { score: 0, text: '' }
+  for (const re of [/<article[^>]*>([\s\S]*?)<\/article>/gi, /<main[^>]*>([\s\S]*?)<\/main>/gi]) {
+    for (const m of s.matchAll(re)) {
+      const inner = m[1]
+      const text = stripTags(inner).replace(/\s+/g, ' ').trim()
+      if (text.length < 300) continue
+      const tagCount = (inner.match(/<[^>]+>/g) || []).length || 1
+      const score = (text.length / tagCount) * Math.log10(text.length)
+      if (score > best.score) best = { score, text }
     }
   }
-  // 2) 按段落聚合：取所有 <p> 里最长的连续文本，能有效跳过导航
-  const paras = [...s.matchAll(/<p[^>]*>([\s\S]*?)<\/p>/gi)]
-    .map((m) => stripTags(m[1]).replace(/\s+/g, ' ').trim())
-    .filter((t) => t.length > 30)
-  if (paras.length) {
-    const joined = paras.join('\n')
-    if (joined.length > 200) return joined
-  }
-  // 3) 按「文本密度」挑最像正文的 div：正文块通常文字多、标签少。
-  //    很多老站点（如国标品网）没有 <p>，正文全塞在一个大 div 里。
-  let best = { score: 0, text: '' }
-  for (const m of s.matchAll(/<div[^>]*>([\s\S]{400,}?)<\/div>/gi)) {
+  if (best.text) return best.text
+
+  // 3) 段落不够长（可能正文用 div 而非 p）：按文本密度挑最像正文的 div
+  if (paraText.length >= 200) return paraText
+  best = { score: 0, text: '' }
+  for (const m of cleaned.matchAll(/<div[^>]*>([\s\S]{400,}?)<\/div>/gi)) {
     const inner = m[1]
     const text = stripTags(inner).replace(/\s+/g, ' ').trim()
     if (text.length < 300) continue
     const tagCount = (inner.match(/<[^>]+>/g) || []).length || 1
-    // 文字/标签比越高越像正文；再用长度做轻微加权
     const score = (text.length / tagCount) * Math.log10(text.length)
     if (score > best.score) best = { score, text }
   }
   if (best.text) return best.text
-  // 4) 兜底：全文
-  return stripTags(s).replace(/\s+/g, ' ').trim()
+  // 4) 兜底
+  return stripTags(cleaned).replace(/\s+/g, ' ').trim()
 }
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
@@ -263,7 +360,11 @@ export async function searchWeb(args) {
           .map((it, n) => {
             // 360 的跳转链接在这台机器上会落到导航页，点进去是浪费一步。
             // 摘要已经够用，就别再怂恿模型去开这个链接了。
-            const link = isSoRedirect(it.url) ? '（来源链接不可直接打开，以下面的摘要为准）' : it.url
+            const link = isSoRedirect(it.url)
+              ? '（来源链接不可直接打开，以下面的摘要为准）'
+              : isPaywall(it.url)
+                ? '（要登录或付费才能看全文，别点，看摘要就行）'
+                : it.url
             return `${n + 1}. ${it.title}\n   ${it.snippet}\n   ${link}`
           })
           .join('\n')
@@ -343,6 +444,20 @@ export async function fetchPage(args) {
       if (clean.length < 100) return { text: '（这个接口没返回正文内容）', meta: { url: raw, json: true } }
       return { text: truncate(clean, MAX_PAGE_CHARS), meta: { url: raw, json: true } }
     }
+    // PDF：很多论文/综述是 PDF，不能一句话「不是网页」就打回。
+    const looksPdf = /application\/pdf|application\/octet-stream/i.test(ct) || /\.pdf(\?|$)/i.test(raw)
+    if (looksPdf) {
+      const buf = Buffer.from(await r.arrayBuffer())
+      if (buf.subarray(0, 4).toString('latin1') !== '%PDF') {
+        return { text: '这个链接返回的不是 PDF 正文，打不开。' }
+      }
+      const pdf = await extractPdfText(buf)
+      if (!pdf.ok) return { text: 'PDF 解析失败，读不了。' }
+      if (!pdf.text || pdf.text.trim().length < 100) {
+        return { text: '这是一份扫描版 PDF（图片，没有文字层），读不出文字。换个能看文字的版本，或者看摘要。' }
+      }
+      return { text: truncate(pdf.text.replace(/\s+/g, ' ').trim(), MAX_PAGE_CHARS), meta: { url: raw, pdf: true } }
+    }
     if (!/text\/html|text\/plain|application\/xhtml/i.test(ct)) {
       return { text: `不是网页正文（${ct || '未知类型'}），跳过。` }
     }
@@ -357,16 +472,34 @@ export async function fetchPage(args) {
       html += dec.decode(value, { stream: true })
       if (bytes > 200 * 1024) { try { await reader.cancel() } catch {} break }  // 单页限 200KB
     }
-    const text = truncate(extractMainText(html), MAX_PAGE_CHARS)
+    const full = extractMainText(html)
     // 空壳页：内容太少，几乎肯定是靠 JS 动态渲染，静态抓取拿不到正文。
     // 明确告诉模型，别拿导航当内容、也别在这上面反复纠缠。
-    if (html.length < 2000 || text.length < 200) {
+    if (html.length < 2000 || full.length < 300) {
       return {
         text: '（这页正文是脚本动态加载的，抓不到内容。换个能直接看正文的页面，比如搜到的科普文章或百科。）',
-        meta: { url: raw, chars: text.length, shell: true },
+        meta: { url: raw, chars: full.length, shell: true },
       }
     }
-    return { text, meta: { url: raw, chars: text.length } }
+    // 长文：存成文档，返回第一页 + 文档 id。她想往下读就自己翻页/搜关键词，
+    // 不用我一次性塞爆上下文，也不用我替她判断哪段最重要——那个判断本来就该她做。
+    if (full.length > DOC_CHUNK * 1.5) {
+      const docId = saveDoc(raw, full)
+      const pages = Math.ceil(full.length / DOC_CHUNK)
+      const head = full.slice(0, DOC_CHUNK)
+      return {
+        // 提示放最前面：放末尾时模型读着 4000 字正文就以为读完了，容易忽略。
+        text: '⚠️ 这是一篇长文（共约 ' + full.length + ' 字、' + pages + ' 页）。你现在看到的是**第 1 页**，' +
+          '后面还有 ' + (pages - 1) + ' 页没读。别以为读完了。\n' +
+          '· 继续读下一页：read_doc({"id":"' + docId + '","page":2})\n' +
+          '· 直接跳到某页：read_doc({"id":"' + docId + '","page":页码})\n' +
+          '· 找某个词在哪：find_in_doc({"id":"' + docId + '","query":"关键词"})\n' +
+          '文档 id = ' + docId + '\n' +
+          '———————— 第 1/' + pages + ' 页正文 ————————\n' + head,
+        meta: { url: raw, chars: full.length, docId, pages, page: 1, doc: true },
+      }
+    }
+    return { text: full, meta: { url: raw, chars: full.length } }
   } catch (e) {
     return { text: '抓取失败：' + ((e && e.message) || e) }
   } finally {
@@ -410,11 +543,20 @@ export async function searchMemory(args, deps) {
 
 export async function listThreadsTool(args, deps) {
   try {
-    const list = deps.listThreads().slice(0, 30)
+    const raw = deps.listThreads() || []
+    // 按 threadId 去重（备份文件可能带着同一个 id 混进来），保留条数最多的那份
+    const byId = new Map()
+    for (const t of raw) {
+      if (!t || !t.threadId) continue
+      const prev = byId.get(t.threadId)
+      if (!prev || (t.count || 0) > (prev.count || 0)) byId.set(t.threadId, t)
+    }
+    const list = [...byId.values()].slice(0, 30)
     if (!list.length) return { text: '还没有别的对话。' }
-    // 必须把真实 id 也吐出来，否则模型只能瞎猜 id，read_thread 必然失败。
+    // 不再显示标题（标题=第一条消息前20字，是噪音，还可能把她带偏）。
+    // 只用时间 + 条数标识，id 必须给出来，否则 read_thread 没法定位。
     const text = list
-      .map((t, n) => `${n + 1}. ${t.title}（${t.count} 条，${String(t.updatedAt || '').slice(0, 10)}）\n   id: ${t.threadId}`)
+      .map((t, n) => `${n + 1}. ${String(t.updatedAt || '').slice(0, 10)} 那段（${t.count} 条）\n   id: ${t.threadId}`)
       .join('\n')
     return { text, meta: { count: list.length } }
   } catch (e) {
@@ -438,7 +580,74 @@ export async function readThreadTool(args, deps) {
   }
 }
 
+// 关键词检索旧对话：复用聊天里的 searchHistory 能力（由 deps 注入）。
+// 这是「探索」和「聊天」真正打通的一步——她出门时能翻到你们当初的原话，
+// 而不是只看到被压缩过的事件卡。
+export async function searchThreadsTool(args, deps) {
+  const q = String((args && args.query) || '').trim().slice(0, 80)
+  if (!q) return { text: '（没给关键词）' }
+  if (typeof deps.searchThreads !== 'function') return { text: '（暂时翻不了旧对话原文）' }
+  try {
+    const out = deps.searchThreads(q, 3)
+    if (!out || !out.trim()) return { text: '旧对话里没有找到相关的原话。', meta: { query: q, count: 0 } }
+    return { text: out, meta: { query: q } }
+  } catch (e) {
+    return { text: '翻旧对话失败：' + ((e && e.message) || e) }
+  }
+}
+
 // 工具白名单。模型只能调这里列出的名字。
+// 翻页读长文
+export async function readDoc(args) {
+  const id = String((args && args.id) || '').trim()
+  const page = Math.max(1, Number((args && args.page) || 1) || 1)
+  const doc = loadDoc(id)
+  if (!doc) return { text: '（找不到这个文档，可能已经失效了。重新 fetch_page 打开一次即可。）' }
+  const pages = Math.max(1, Math.ceil(doc.text.length / DOC_CHUNK))
+  if (page > pages) return { text: '（这篇只有 ' + pages + ' 页，你要的第 ' + page + ' 页超出去了。）', meta: { docId: id, pages } }
+  const from = (page - 1) * DOC_CHUNK
+  const chunk = doc.text.slice(from, from + DOC_CHUNK)
+  const nav = []
+  if (page > 1) nav.push('上一页 read_doc({"id":"' + id + '","page":' + (page - 1) + '})')
+  if (page < pages) nav.push('下一页 read_doc({"id":"' + id + '","page":' + (page + 1) + '})')
+  return {
+    text: '【第 ' + page + '/' + pages + ' 页 · ' + doc.url + '】\n' + chunk +
+      (nav.length ? '\n\n（' + nav.join('；') + '）' : ''),
+    meta: { docId: id, page, pages },
+  }
+}
+
+// 在长文里搜关键词，返回命中处的上下文片段。让她自己定位，不用整篇读。
+export async function findInDoc(args) {
+  const id = String((args && args.id) || '').trim()
+  const q = String((args && args.query) || '').trim().slice(0, 60)
+  if (!q) return { text: '（没给要搜的词）' }
+  const doc = loadDoc(id)
+  if (!doc) return { text: '（找不到这个文档，可能已经失效了。重新 fetch_page 打开一次。）' }
+  const text = doc.text
+  const lower = text.toLowerCase()
+  const needle = q.toLowerCase()
+  const hits = []
+  let at = lower.indexOf(needle)
+  while (at >= 0 && hits.length < 5) {
+    hits.push(at)
+    at = lower.indexOf(needle, at + needle.length)
+  }
+  if (!hits.length) return { text: '（这篇里没找到「' + q + '」。）', meta: { docId: id, hits: 0 } }
+  const pages = Math.max(1, Math.ceil(text.length / DOC_CHUNK))
+  const snippets = hits.map((pos, n) => {
+    const s = Math.max(0, pos - 120)
+    const e = Math.min(text.length, pos + 200)
+    const page = Math.floor(pos / DOC_CHUNK) + 1
+    return (n + 1) + '.（约第 ' + page + ' 页）…' + text.slice(s, e).replace(/\s+/g, ' ') + '…'
+  })
+  return {
+    text: '「' + q + '」命中 ' + hits.length + ' 处（共 ' + pages + ' 页）：\n' + snippets.join('\n') +
+      '\n\n要看完整那页：read_doc({"id":"' + id + '","page":页码})',
+    meta: { docId: id, hits: hits.length, pages },
+  }
+}
+
 export const TOOLS = {
   search_web: {
     run: (args) => searchWeb(args),
@@ -446,7 +655,15 @@ export const TOOLS = {
   },
   fetch_page: {
     run: (args) => fetchPage(args),
-    desc: 'fetch_page({"url":"https://..."}) —— 打开一个网页读正文（限 3000 字）。',
+    desc: 'fetch_page({"url":"https://..."}) —— 打开网页读正文。长文会存成文档，返回第一页和文档 id，可再用 read_doc 翻页、find_in_doc 搜词。',
+  },
+  read_doc: {
+    run: (args) => readDoc(args),
+    desc: 'read_doc({"id":"文档id","page":2}) —— 翻到长文的某一页。id 来自 fetch_page。',
+  },
+  find_in_doc: {
+    run: (args) => findInDoc(args),
+    desc: 'find_in_doc({"id":"文档id","query":"关键词"}) —— 在长文里搜词，直接定位到出现的地方，不用整篇读。',
   },
   search_memory: {
     run: (args, deps) => searchMemory(args, deps),
@@ -459,6 +676,10 @@ export const TOOLS = {
   read_thread: {
     run: (args, deps) => readThreadTool(args, deps),
     desc: 'read_thread({"id":"对话id"}) —— 读某个对话最近 40 条。id 必须先用 list_threads 拿到，不许自己编。',
+  },
+  search_threads: {
+    run: (args, deps) => searchThreadsTool(args, deps),
+    desc: 'search_threads({"query":"关键词"}) —— 按关键词翻你和对方过去聊过的原话，能翻到具体说过什么。',
   },
 }
 

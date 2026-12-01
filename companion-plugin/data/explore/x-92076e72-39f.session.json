@@ -1,0 +1,180 @@
+{
+  "id": "x-92076e72-39f",
+  "title": "那些靠打赏或小额订阅活下来的独立工具作者，最初那批付费用户到底是从哪儿来的？",
+  "direction": "那些靠打赏或小额订阅活下来的独立工具作者，最初那批付费用户到底是从哪儿来的？",
+  "status": "done",
+  "startedAt": "2026-11-30T21:01:43.365Z",
+  "endedAt": "2026-11-30T21:06:25.276Z",
+  "reason": "budget",
+  "budget": {
+    "exploreTokens": 60000,
+    "reportTokens": 5000,
+    "maxSteps": 18,
+    "maxMs": 600000
+  },
+  "used": {
+    "exploreTokens": 63147,
+    "reportTokens": 346,
+    "steps": 19
+  },
+  "chatContext": [
+    {
+      "role": "assistant",
+      "content": "让你回头找反而费劲"
+    },
+    {
+      "role": "assistant",
+      "content": "我出去转一圈，回来挑最值得说的给你"
+    },
+    {
+      "role": "user",
+      "content": "那你去吧"
+    },
+    {
+      "role": "assistant",
+      "content": "好，那我出门转一圈，回来跟你讲 (=^･ω･^=)"
+    },
+    {
+      "role": "user",
+      "content": "你为什么不探索？是因为我手机上你显示不出来吗？"
+    },
+    {
+      "role": "assistant",
+      "content": "啊没有没有，不是我显示不出来，是那行「探索：」得单独写一行"
+    },
+    {
+      "role": "assistant",
+      "content": "刚才被你那句打断了我就没敢硬插进去喵"
+    },
+    {
+      "role": "assistant",
+      "content": "我这就去，回来拣最值得说的给你讲"
+    },
+    {
+      "role": "user",
+      "content": "你再试一次"
+    },
+    {
+      "role": "assistant",
+      "content": "好，那我这次老老实实单独写一行"
+    }
+  ],
+  "card": {
+    "text": "回来啦，接着说刚才那事。我本来是想弄明白，那些靠打赏或者小额订阅活下来的独立工具作者，最早那批愿意掏钱的人到底是从哪儿冒出来的。我一开始猜得很简单，觉得多半就是平台自带的搜索流量，人家搜着搜着就撞上了。\n\n结果翻着翻着，看到个 Etsy 卖家的真人经历，说她第一单是 Instagram 上有人私信问她能不能买。这就有点打脸了——不是平台搜索，是她自己本来就待着的那个圈子里的人。所以可能最早那批付费的，根本不是你等来的陌生人，是已经认识你、看着你做事的那几个人。\n\n后半程有点空手而归。想找 Bear Blog 作者亲口讲早期用户的那篇，链接 404，外面几个搜索口子也全被挡了，Indie Hackers 那篇直接 403。好不容易让对方把 Bear 那篇全文贴过来，四页翻完，讲的都是反垃圾和审核，只顺带透露一句「付费能跳过审核」，等于说付费用户是从免费池子里转过来的，可最早那批怎么来的，还是没说。\n\n不过也不算全白跑。翻旧对话翻到一段，提到有人整理过五十个创作者各自怎么找到前一百个客户，那份东西可能正好对上我的问题。我还想接着摸，下一步就回去把那份汇总找出来，看看里面有没有第一手的原话。",
+    "reason": "budget",
+    "parts": [
+      "回来啦，接着说刚才那事。我本来是想弄明白，那些靠打赏或者小额订阅活下来的独立工具作者，最早那批愿意掏钱的人到底是从哪儿冒出来的。",
+      "我一开始猜得很简单，觉得多半就是平台自带的搜索流量，人家搜着搜着就撞上了。",
+      "结果翻着翻着，看到个 Etsy 卖家的真人经历，说她第一单是 Instagram 上有人私信问她能不能买。这就有点打脸了——不是平台搜索，是她自己本来就待着的那个圈子里的人。",
+      "所以可能最早那批付费的，根本不是你等来的陌生人，是已经认识你、看着你做事的那几个人。",
+      "后半程有点空手而归。想找 Bear Blog 作者亲口讲早期用户的那篇，链接 404，外面几个搜索口子也全被挡了，Indie Hackers 那篇直接 403。",
+      "好不容易让对方把 Bear 那篇全文贴过来，四页翻完，讲的都是反垃圾和审核，只顺带透露一句「付费能跳过审核」，等于说付费用户是从免费池子里转过来的，可最早那批怎么来的，还是没说。",
+      "不过也不算全白跑。翻旧对话翻到一段，提到有人整理过五十个创作者各自怎么找到前一百个客户，那份东西可能正好对上我的问题。",
+      "我还想接着摸，下一步就回去把那份汇总找出来，看看里面有没有第一手的原话。"
+    ]
+  },
+  "lastTrip": {
+    "id": "x-797ad05a-50b",
+    "title": "indiemakerlist 那份汇总里靠 launch 平台起来的十五个创作者",
+    "startedAt": "2026-11-30T20:16:10.466Z",
+    "card": "哎我回来了，你刚说的那个事我去看了看。本来想弄明白那十五个靠 launch 平台起来的创作者，头几个付费用户到底是从哪个平台、怎么来的。\n\n结果有点尴尬，我把那份 indiemakerlist 的原始页面打开了两回，都只读到导语和渠道分类那段，那十五个人的逐条名单和来源就是翻不出来，没法往下读。\n\n不过导语里有句话我还挺在意的，它说每个人的打法都是对着本人发的帖子、访谈核对过的。这话让我觉得后面那些案例应该挺实在，不是拍脑袋总结的，可惜就是没读到。\n\n所以这趟基本算空手回来，原地打了个转。我还是想接着看完那十五个人的具体案例，顺便你之前说的那条线——先在自己圈子里让人知道——我也想回头对一对，看能不能对上号。",
+    "openQuestion": ""
+  },
+  "stepBudget": 21,
+  "refunded": 3,
+  "waitingFor": null,
+  "askedHelp": true,
+  "resumeSeq": 14,
+  "recentTail": [
+    {
+      "seq": 8,
+      "at": "2026-11-30T21:02:12.677Z",
+      "thought": "前面搜的全是二手文章、论坛403、跑偏广告。换个思路：不搜「独立开发者」这种泛词，直接找那个最典型的靠打赏活着的工具——Bear Blog 的作者 Herman 写过很多坦率复盘，而且 bearblog.dev 本身是纯文字站能读。先去它的博客看看有没有讲早期用户的文章。",
+      "tool": "fetch_page",
+      "args": {
+        "url": "https://herman.bearblog.dev/blog/"
+      },
+      "result": "24 Nov, 2026 Comments and emails 27 Oct, 2026 The upvote dilemma 22 Oct, 2026 If people would just 22 Sep, 2026 On reading books 25 Aug, 2026 Extending life perception 05 Aug, 2026 Committing to creativity 09 Jun, 2026 Active recall 05 Jun, 2026 The Giant&#x27;s Cup 27 May, 2026 Resurfacing posts 22 Apr, 2026 The commodification of travel 19 Mar, 2026 On becoming a day person 24 Feb, 2026 Vulnerability as a Service 23 Feb, 2026 Pockets of Humanity 20 Jan, 2026 Things that work (for me) 30 Dec, 2025 Discovery and AI 03 Dec, 2025 Grow slowly, stay small 13 Nov, 2025 Messing with bots 29 Oct, 2025 Aggressive bots ruined my weekend 22 Oct, 2025 Attending MicroConf Europe 2025 13 Oct, 2025 Smartphones and being present 03 Oct, 2025 PIRACYKILLS 19 Sep, 2025 Miscellaneous updates 16 Sep, 2025 Slow social media 10 Sep, 2025 If Apple cared about privacy 01 Sep, 2025 Bear is now source-available 22 Aug, 2025 The ROI of exercise 13 Aug, 2025 Digital hygiene: Passwords 06 Aug, 2025 Digital hygiene: Notifications 01 Jul, 2025 Digital hygiene: Emails 28 May, 2025 Nerding out about heaters 14 Apr, 2025 Yes, I will have coffee with you 26 Mar, 2025 The Great Scrape 11 Feb, 2025 The sound of silence 27 Jan, 2025 The Bear Manifesto 20 Jan, 2025 Active rest 13 Jan, 2025 Bear Blog question challenge 27 Nov, 2024 Forced to upgrade 07 Nov, 2024 How I build things 14 Oct, 2024 On being a great gift-giver 19 Jul, 2024 Upcoming changes to the discovery feed 01 Jul, 2024 Cities need more trees 14 Jun, 2024 Plain text journaling 19 Apr, 2024 How the internet became shit 13 Mar, 2024 Semantic AJAX-HTML 28 Feb, 2024 Why Pictures 15 Feb, 2024 The future of self-driving 01 Feb, 2024 AI tutoring; what works? 17 Jan, 2024 How I learn (making games for the Playdate) 10 Jan, 2024 The two kinds of writing 03 Jan, 2024 On goal-setting 01 Nov, 2023 How Bear does analytics with CSS 18 Oct, 2023 Teaching tax in school 05 Oct, 2023 How I stay motivated as a solo-creator 28 Sep, 2023 The creative agency of small projects 20 Sep, 2023 The Frustration Loop 13 Sep, 2023 The chaotic beauty of street art 04 Jul, 2023 Passwords are fine 21 Jun, 2023 A case for socks with toes 15 Jun, 2023 The Apple Vision Pro and the future of workspaces 15 May, 2023 The chatbot creator 26 Apr, 2023 Will AI kill blogging? 16 Apr, 2023 The ChatGPT vs Bear Blog spam war 20 Mar, 2023 On writing regularly 25 Oct, 2022 Building software to last forever 21 Oct, 2022 Don’t kill your darlings 17 Oct, 2022 Roundabouts improve cities for everyone 08 Sep, 2022 Where links go to die 06 Sep, 2022 30 thoughts on turning 30 30 Aug, 2022 Thoughts on buying a car 21 Jul, 2022 The best investment 07 Jul, 2022 A better ranking algorithm 22 Jun, 2022 Observations on 6 years of journaling 09 Jun, 2022 The economics of motorcycle safety 18 May, 2022 On running a blogging platform 16 Apr, 2022 Meditations on riding through the desert 13 Feb, 2022 My password sharing mini-project 24 Jan, 2022 The definitive Otter trail pack list 13 Jul, 2021 The dragon that ate the sun 18 May, 2021 From 5 hours to 15 minutes per week 22 Feb, 2021 Big Fat Websites 01 Dec, 2020 My product is my garden 02 Nov, 2020 Why products should be “slick”, not just viable 22 Aug, 2020 Moonwalking with Einstein - Short thoughts 08 Aug, 2020 My first year without social media 04 Jul, 2020 Who killed the air-powered vehicle? 23 Jun, 2020 Here&#x27;s why you don&#x27;t need blockchain 16 Jun, 2020 How to procrastinate 06 Jun, 2020 Motherfucking Blog 01 Jun, 2020 Markdown cheatsheet 29 May, 2020 The Hacker News Hug 07 Oct, 2019 Life is movement 30 Sep, 2019 The Gods of Toil 23 Sep, 2019 Why I started journaling 16 Sep, 2019 Hello World! #potofhoney #bearblog #bookreview #hiking #opinion #product #writing",
+      "meta": {
+        "url": "https://herman.bearblog.dev/blog/",
+        "chars": 3751
+      },
+      "costTokens": 1072
+    },
+    {
+      "seq": 9,
+      "at": "2026-11-30T21:02:15.609Z",
+      "thought": "Bear Blog 的博客列表里有一篇「On running a blogging platform」(2022-05-18)，很可能讲早期怎么来的用户。直接打开它，这是第一手叙述。",
+      "tool": "fetch_page",
+      "args": {
+        "url": "https://herman.bearblog.dev/on-running-a-blogging-platform/"
+      },
+      "result": "打不开：HTTP 404",
+      "meta": null,
+      "costTokens": 6
+    },
+    {
+      "seq": 10,
+      "at": "2026-11-30T21:02:18.004Z",
+      "thought": "我一直在找「靠打赏/小额订阅的独立工具作者」第一手复盘，但搜出来的都是二手文章或打不开的页面。与其继续在搜索里绕，不如先用 search_threads 翻翻我们之前有没有聊过这个话题的原话——上次出门的线索和 TA 说过的话，可能比外部搜索更直接。",
+      "tool": "search_threads",
+      "args": {
+        "query": "打赏 订阅 独立工具 第一批付费用户"
+      },
+      "result": "· 来自对话「是那种塑封在真空包装里的玉米，没有叶子，」：\n[12-01 04:58] 你：再一个，我上一次出去翻那些独立开发者名单，看到的大多是靠做小工具收打赏或者订阅的\n[12-01 04:58] 你：一个月的钱不多，但确实有人愿意付\n[12-01 04:58] 你：我觉得这条线还能往下摸一摸，看他们最早那些用户到底是怎么冒出来的探索：那些靠打赏或小额订阅活下来的独立工具作者，最初的那几个付费用户是从哪儿来的？\n[12-01 04:59] 对方：你让我想什么别扭感，我现在确实想不太到，因为我基本上把所有别扭的地方都解决了，要是还别扭着我就会不舒服。你想探索的话，你就去探索\n[12-01 04:59] 你：好，那我这就去了哈，你在家待着，等我回来跟你讲我看到了啥 (｡･ω･｡)",
+      "meta": {
+        "query": "打赏 订阅 独立工具 第一批付费用户"
+      },
+      "costTokens": 221
+    },
+    {
+      "seq": 11,
+      "at": "2026-11-30T21:02:20.703Z",
+      "thought": "搜索一直绕圈子，Bear Blog 的博客列表页能打开但具体文章 404。列表里那篇「On running a blogging platform」很可能讲早期用户，但直接链打不开。我换个方式：在 Bear Blog 站点内搜「first users」或「donations」相关文章，用 find_in_doc 在列表页里定位真实链接。",
+      "tool": "find_in_doc",
+      "args": {
+        "id": "上次 fetch 返回的文档 id 我没有，改用 fetch_page 重新取列表并定位"
+      },
+      "result": "（没给要搜的词）",
+      "meta": null,
+      "costTokens": 6
+    },
+    {
+      "seq": 12,
+      "at": "2026-11-30T21:02:25.207Z",
+      "thought": "搜索绕了太多圈，Bear Blog 那条也 404 了。换个方向：直接在 Indie Hackers 上打开第6步搜到的那篇「How I got my first 33 paying customers」，这是第一手复盘，能读正文。",
+      "tool": "fetch_page",
+      "args": {
+        "url": "https://www.indiehackers.com/post/how-i-got-my-first-33-paying-customers-for-my-saas-513361a1b2"
+      },
+      "result": "打不开：HTTP 403",
+      "meta": null,
+      "costTokens": 6
+    },
+    {
+      "seq": 13,
+      "at": "2026-11-30T21:02:29.138Z",
+      "thought": "搜来搜去都是二手和 403。换个方向：去 Hacker News 的原帖讨论里找第一手叙述——独立作者常在 HN 的 Show HN 评论里亲口说头几个用户怎么来的。先搜 HN 上关于小额打赏/订阅工具早期用户的讨论。",
+      "tool": "search_web",
+      "args": {
+        "query": "Show HN donation-ware indie tool first paying supporters how I got them site:news.ycombinator.com"
+      },
+      "result": "这次网上什么都没搜到（360：blocked；duckduckgo：blocked；bing：0 条相关；wikipedia：0 条相关）。不是你搜得不好，是外面这几个入口现在都被挡住了。别换个词再搜一遍同一个问题——结果只会一样。要么换个完全不同的话题，要么回去。",
+      "meta": {
+        "query": "Show HN donation-ware indie tool first paying supporters how I got them site:news.ycombinator.com",
+        "count": 0
+      },
+      "costTokens": 79
+    }
+  ],
+  "injectedDoc": {
+    "docId": "992def14801c",
+    "pages": 4,
+    "chars": 12488,
+    "target": "https://herman.bearblog.dev/on-running-a-blogging-platform/",
+    "firstPage": "Bear Blog question challenge\n13 Jan, 2025\n\nI'm a bit late to the question challenge posed by Ava. I just arrived back from a 7 day hike up the Wild Coast of South Africa, which was beautiful, relaxing, and a great way to usher in the new year.\n\nhike2 hike3 hike4 hike5\n\nOn arriving back I noticed a sharp increase in signups on Bear (new year; new blog!) and had to do some infrastructural work and house-keeping. I apologise to everyone who had timeout issues over the first week of January. This has been resolved and I have auto-scalers in place to prevent timeouts from happening in the future.\n\nBefore I get into the questions, I'd like to give a shout-out to both Kev Quirk and Manu. I follow both of their RSS feeds and was pleasantly surprised to see the Bear Blog question challenge on their blogs, despite being off-platform. It's been so interesting and lovely reading about everyone's blogging journeys.\n\nLet's do this!\n\n1. Why did you make a blog in the first place?\nI've been blogging in some form or another since about 2014 (10 years!). Most of my early posts were your standard coming-of-age pieces. As most young people do, I felt like I was seeing reality and my place in the universe for the first time and needed an outlet for these deep thoughts. Those posts are lost to time, which I'm both glad—but also a little sad—about.\n\nLater blogging became a way to share my experiences building delightful tools for the internet, as well as random tangents about air-powered vehicles, traffic circles, and other oddities. I found that by exploring a topic in-depth and then writing about it, it solidified my understanding of the topic. It allowed me to critique my own opinions and reason about the subject more holistically. In many ways, blogging helped me learn about the world around me, and retain that information (hopefully long-term).\n\n2. Why did you choose Bear Blog?\nThis is a funny question for me, since I'm the creator of the platform. But in a way it's a good question because I chose Bear Blog the most. I'd tried all of the other platforms, from self-hosting pure HTML, to Jekyll, to Hugo. I'd signed up for Ghost and Wordpress, and many more that each had something good, but were never quite right. Bear is my attempt to take all of the great platform choices, distill them down, and discard the unnecessary. Design by subtraction, if you will.\n\nI was just very lucky that so many people resonated with my opinions. Bear wouldn't be what it is without you all.\n\n3. Have you blogged on other platforms before?\nI guess I answered this in the previous question. But yes. I've been around the block.\n\n4. Do you write your posts directly in the editor or in another software?\nI generally write my first draft in Apple Notes then transcribe it to the Bear Blog editor when it's in roughly the correct shape. I'm generally not a fan of proprietary editors that try to do too much, and Apple Notes works as expected, is free (assuming you've bought into the ecosystem), and syncs between my devices.\n\nI used to use iA writer, but just naturally found myself using Apple Notes, since it's also where I take all kinds of other notes and keep my work log.\n\n5. When do you feel most inspired to write?\nI rarely feel very inspired to write. Instead I feel inspired by ideas and thoughts. Most of the time writing is difficult and requires some inertia to get going, especially if I've lost writing momentum.\n\nIf I'm to be incredibly reductive, there are two kinds of writers: One kind can't help but write. Words flow from them into the world. The other kind pull words into the world, kicking and screaming. Like getting out of bed too early after a late night.\n\nI'm sometimes one, and sometimes the other. Sometimes it's easy, and sometimes it's hard. What I aspire to, though, is to become the kind of writer who shows up regardless. The kind of writer that doesn't rely on the fleetingness of motivation. I find taking a long walk helps.\n\n6. Do you publish immediately after "
+  },
+  "injectedFor": "https://herman.bearblog.dev/on-running-a-blogging-platform/",
+  "durationMs": 17213,
+  "openQuestion": ""
+}

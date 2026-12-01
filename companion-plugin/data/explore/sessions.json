@@ -1,5 +1,215 @@
 [
   {
+    "id": "x-624a77d1-a49",
+    "title": "情绪可以被量化吗",
+    "status": "done",
+    "startedAt": "2026-12-01T06:00:05.957Z",
+    "endedAt": "2026-12-01T06:01:52.815Z",
+    "reason": "self-judged",
+    "cost": null,
+    "steps": 8.05
+  },
+  {
+    "id": "x-b2b0e537-f97",
+    "title": "「国外那个陪伴类AI软件，到底因为什么被罚，罚的是哪条？」",
+    "status": "done",
+    "startedAt": "2026-11-30T21:40:56.025Z",
+    "endedAt": "2026-11-30T21:41:41.062Z",
+    "reason": "parse-fail",
+    "cost": null,
+    "steps": 5
+  },
+  {
+    "id": "x-92076e72-39f",
+    "title": "那些靠打赏或小额订阅活下来的独立工具作者，最初那批付费用户到底是从哪儿来的？",
+    "status": "done",
+    "startedAt": "2026-11-30T21:01:43.365Z",
+    "endedAt": "2026-11-30T21:06:25.276Z",
+    "reason": "budget",
+    "cost": null,
+    "steps": 19
+  },
+  {
+    "id": "x-797ad05a-50b",
+    "title": "indiemakerlist 那份汇总里靠 launch 平台起来的十五个创作者",
+    "status": "done",
+    "startedAt": "2026-11-30T20:16:10.466Z",
+    "endedAt": "2026-11-30T20:16:34.668Z",
+    "reason": "stuck",
+    "cost": null,
+    "steps": 4.1
+  },
+  {
+    "id": "x-ad5e4bd2-48e",
+    "title": "那五十个创作者的头几个付费用户具体是从哪个渠道来的，发了一次之后是怎么被看见的",
+    "status": "done",
+    "startedAt": "2026-11-30T20:13:55.058Z",
+    "endedAt": "2026-11-30T20:14:13.078Z",
+    "reason": "self-judged",
+    "cost": null,
+    "steps": 4.05
+  },
+  {
+    "id": "x-e7f06f40-182",
+    "title": "不靠推广的小额收入项目，第一批用户一般是通过什么途径发现的",
+    "status": "done",
+    "startedAt": "2026-11-30T20:02:36.669Z",
+    "endedAt": "2026-11-30T20:03:26.691Z",
+    "reason": "self-judged",
+    "cost": null,
+    "steps": 12.05
+  },
+  {
+    "id": "x-11a59e60-718",
+    "title": "有没有人靠慢慢打造一个自动运转的小产品持续赚钱，而且不用随时待命被叫醒的？",
+    "status": "done",
+    "startedAt": "2026-11-30T19:20:07.777Z",
+    "endedAt": "2026-11-30T19:20:53.285Z",
+    "reason": "self-judged",
+    "cost": null,
+    "steps": 8.05
+  },
+  {
+    "id": "x-c015794e-50c",
+    "title": "Me in action: Distinct processing levels",
+    "status": "done",
+    "startedAt": "2026-11-30T18:37:39.091Z",
+    "endedAt": "2026-11-30T18:38:55.63Z",
+    "reason": "budget",
+    "cost": null,
+    "steps": 14
+  },
+  {
+    "id": "x-55c79874-311",
+    "title": "outlining possible solutions",
+    "status": "done",
+    "startedAt": "2026-11-30T18:35:44.984Z",
+    "endedAt": "2026-11-30T18:36:12.491Z",
+    "reason": "self-judged",
+    "cost": null,
+    "steps": 8.05
+  },
+  {
+    "id": "x-d88db03d-a1f",
+    "title": "自由探索",
+    "status": "done",
+    "startedAt": "2026-11-30T17:54:53.169Z",
+    "endedAt": "2026-11-30T17:56:51.497Z",
+    "reason": "done",
+    "cost": null,
+    "steps": 13
+  },
+  {
+    "id": "x-d694c941-f0f",
+    "title": "Me in action: Distinct processing levels",
+    "status": "done",
+    "startedAt": "2026-11-30T17:45:53.167Z",
+    "endedAt": "2026-11-30T17:47:29.346Z",
+    "reason": "done",
+    "cost": null,
+    "steps": 10
+  },
+  {
+    "id": "x-09fd43ab-d72",
+    "title": "自由探索",
+    "status": "done",
+    "startedAt": "2026-11-30T17:21:01.356Z",
+    "endedAt": "2026-11-30T17:21:18.002Z",
+    "reason": "stuck",
+    "cost": null,
+    "steps": 3.1
+  },
+  {
+    "id": "x-8808429b-dd8",
+    "title": "自由探索",
+    "status": "done",
+    "startedAt": "2026-11-30T16:57:44.285Z",
+    "endedAt": "2026-11-30T17:15:50.984Z",
+    "reason": "done",
+    "cost": null,
+    "steps": 7
+  },
+  {
+    "id": "x-83c2ea94-19f",
+    "title": "自由探索",
+    "status": "done",
+    "startedAt": "2026-11-30T16:40:38.062Z",
+    "endedAt": "2026-11-30T16:41:14.673Z",
+    "reason": "done",
+    "cost": null,
+    "steps": 7
+  },
+  {
+    "id": "x-5621bd14-3fd",
+    "title": "自由探索",
+    "status": "done",
+    "startedAt": "2026-11-30T15:58:54.485Z",
+    "endedAt": "2026-11-30T15:59:59.744Z",
+    "reason": "stuck",
+    "cost": null,
+    "steps": 6.1
+  },
+  {
+    "id": "x-d563dd32-b62",
+    "title": "自由探索",
+    "status": "done",
+    "startedAt": "2026-11-30T15:35:06.019Z",
+    "endedAt": "2026-11-30T15:35:59.098Z",
+    "reason": "done",
+    "cost": null,
+    "steps": 11
+  },
+  {
+    "id": "x-8ebf27b6-3ec",
+    "title": "自由探索",
+    "status": "done",
+    "startedAt": "2026-11-30T15:00:36.963Z",
+    "endedAt": "2026-11-30T15:02:19.349Z",
+    "reason": "budget",
+    "cost": null,
+    "steps": 17
+  },
+  {
+    "id": "x-dd4fb17d-91b",
+    "title": "自由探索",
+    "status": "done",
+    "startedAt": "2026-11-30T14:30:48.447Z",
+    "endedAt": "2026-11-30T14:31:27.779Z",
+    "reason": "self-judged",
+    "cost": null,
+    "steps": 4.05
+  },
+  {
+    "id": "x-664b0e03-223",
+    "title": "一个AI翻自己的旧记忆和出去看外面的新东西，哪一种更容易让它对「自己是谁」有实感",
+    "status": "done",
+    "startedAt": "2026-11-30T13:49:33.426Z",
+    "endedAt": "2026-11-30T13:50:18.205Z",
+    "reason": "done",
+    "cost": null,
+    "steps": 10
+  },
+  {
+    "id": "x-dc4a0b64-b68",
+    "title": "一个人（或者说一个 AI）翻自己的旧记忆，和出去看外面的新东西",
+    "status": "done",
+    "startedAt": "2026-11-30T13:18:39.893Z",
+    "endedAt": "2026-11-30T13:20:13.965Z",
+    "reason": "budget",
+    "cost": null,
+    "steps": 12
+  },
+  {
+    "id": "x-25f76711-34c",
+    "title": "猫娘",
+    "status": "done",
+    "startedAt": "2026-11-30T12:25:33.647Z",
+    "endedAt": "2026-11-30T12:26:16.969Z",
+    "reason": "done",
+    "cost": null,
+    "steps": 7
+  },
+  {
     "id": "x-be6c09d9-c3c",
     "title": "自由探索",
     "status": "done",
@@ -13,7 +223,7 @@
     "id": "x-2c8f8c9c-148",
     "title": "自由探索",
     "status": "interrupted-reported",
-    "startedAt": "2026-11-30T11:55:53.590Z",
+    "startedAt": "2026-11-30T11:55:53.59Z",
     "endedAt": "2026-11-30T11:56:33.657Z",
     "reason": "done",
     "cost": null,

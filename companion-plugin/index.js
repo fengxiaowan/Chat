@@ -13,9 +13,9 @@ import { createHash } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import {
   createSession, readSession, readJournal, listSessions, readQuestions,
-  runExplore, reportFromJournal, recoverInterrupted, DEFAULT_BUDGET,
+  runExplore, reportFromJournal, recoverInterrupted, DEFAULT_BUDGET, saveSession,
 } from './explore.js'
-import { TOOLS as EXPLORE_TOOLS } from './explore-tools.js'
+import { TOOLS as EXPLORE_TOOLS, savePastedDoc } from './explore-tools.js'
 
 export const inject = ['webServer', 'llm', 'agentDefaultModel']
 
@@ -207,7 +207,10 @@ const RECALL_THRESHOLD = 0.28  // 相关分低于此值就不注入，省 token
 const RECALL_DECAY_DAYS = 60
 const MAX_SUMMARY = 160        // 滚动摘要最长字符
 const HARD = new Set(Array.from('。！？!?\n'))
-const SOFT = new Set(Array.from('，,；;、：:'))
+// 注意：不要拿全角/半角冒号（：:）当软断句点。否则「探索：某个主题」这类行
+// 会在冒号处被切成两个气泡，前端的整行匹配（^\s*探索[:：]…$）就永远命中不了，
+// 手机上就「看不到探索卡」。冒号断句本身收益也很小。
+const SOFT = new Set(Array.from('，,；;、'))
 // 成对引号：开、闭一一对应。切气泡时不能把一对引号从中间劈开。
 // 含全角弯引号、直角引号「」、半角引号。
 const QUOTE_PAIRS = [['“', '”'], ['‘', '’'], ['「', '」'], ['"', '"'], ["'", "'"]]
@@ -1164,22 +1167,29 @@ function listThreads() {
   ensureDirs()
   let names = []
   try { names = readdirSync(THREADS_URL) } catch { return [] }
-  const out = []
+  const byId = new Map()
   for (const name of names) {
     if (!name.endsWith('.json')) continue
+    // 只认「<threadId>.json」这种规范文件名，跳过 xxx.backup-*.json、xxx.tmp 等
+    // 备份/临时文件——它们内部也写着同一个 threadId，混进来会让同一段对话在列表里出现两次。
+    if (!/^[A-Za-z0-9_-]+\.json$/.test(name)) continue
     const url = new URL(name, THREADS_URL)
     let data = null
     try { data = JSON.parse(readFileSync(url, 'utf8')) } catch { continue }
     if (!data || !data.threadId) continue
     const count = Array.isArray(data.messages) ? data.messages.length : 0
     if (count === 0) continue
-    out.push({
+    const rec = {
       threadId: data.threadId,
       title: data.title || '未命名',
       count,
       updatedAt: data.updatedAt || '',
-    })
+    }
+    // 同一个 threadId 只保留条数最多（最完整）的那份
+    const prev = byId.get(data.threadId)
+    if (!prev || rec.count > prev.count) byId.set(data.threadId, rec)
   }
+  const out = [...byId.values()]
   out.sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))
   return out
 }
@@ -1335,7 +1345,7 @@ function memoryBlock(notes) {
   return lines.length ? lines.join('\n') : '（还什么都没记住，正常聊就行）'
 }
 
-function buildSystem(notes, recallText, backText, factsText, history) {
+function buildSystem(notes, recallText, backText, factsText, history, opts = {}) {
   const base = promptText().replace('{memory}', memoryBlock(notes))
   let out = base + `\n\n现在是 ${formatNow()}（北京时间）。这是系统提供的准确时间，可信。\n时间只是背景信息，不要根据时间（尤其深夜/凌晨）主动去问对方困不困、要不要睡、怎么还不睡。除非对方自己先提困或睡，你才顺着说。`
   // 时间认知：以「醒」为一天的开始，而不是日历午夜
@@ -1351,6 +1361,21 @@ function buildSystem(notes, recallText, backText, factsText, history) {
   if (factsText) out += `\n\n${factsText}`
   if (recallText) out += `\n\n【下面是之前聊到、可能相关的旧事，自然就带一句，别生硬提】\n${recallText}`
   if (backText) out += `\n\n${backText}`
+  // 汇报模式：这是你散步回来，接着刚才的话讲你看到的东西。不要在这里再写「探索：」提议，
+  // 也不要另起话题——就当她本人刚回到家继续说。人格/记忆/事实都保留，所以口吻和平时一致。
+  if (opts.forReport) {
+    out += `\n\n【你现在的处境】你刚从一次「探索」回来（刚才自己出去翻资料/看旧事）。现在是把这趟看到的东西讲给对方听——用你平时说话的口吻，接着说，别像一个助手在汇报工作。不要在这一轮里再写「探索：」这样的出门提议。`
+    return out
+  }
+  // 探索：她可以主动提出想去看看某个东西，但要等对方点头才出发。
+  // 用固定标记，前端才能把它变成一张可点的卡片，而不是一句普通的话。
+  out += `\n\n【关于「出门探索」】
+你有一个可以自己出门走走的功能：带着一个疑问，去翻自己的记忆、看旧的聊天、上网查资料，走一小段再回来讲给对方听。
+当某件事真的勾起了你的好奇，你可以单独用一行、原样这样写（这一行必须独立成行，从「探索：」开始）：
+探索：想弄明白的那个具体问题
+（冒号后面只写一个问题，一句话讲清，别写"了解一下某某"这种空话。一行就够，别写第二行。）
+写下这行只是「提议」，对方点了确认你才真的出门。不要每轮都提，没有真的想看的就正常聊天。
+对方如果自己说"你去看看吧"，你也可以写这一行。`
   return out
 }
 
@@ -2156,6 +2181,14 @@ function extractSelection(cfg) {
   return { provider, model }
 }
 
+// 探索用哪个模型。默认跟聊天同一个强模型（v4-pro）——否则「探索时的智商」
+// 和平时说话完全不同。想让探索更省钱，可在 tune.json 里设 exploreModel=deepseek-flash。
+function exploreSelection(cfg) {
+  const model = (cfg && cfg.exploreModel) ? String(cfg.exploreModel) : ((cfg && cfg.model) ? String(cfg.model) : 'deepseek-v4-pro')
+  const provider = (cfg && cfg.provider) || 'deepseek-account'
+  return { provider, model }
+}
+
 function isText(chunk) {
   return chunk && chunk.type === 'text-delta' && typeof chunk.text === 'string'
 }
@@ -2190,6 +2223,28 @@ function jsonResponse(data, status = 200) {
 // 正在跑的会话存在内存里，方便「叫停」；元数据和日志已落盘，进程挂了也能恢复。
 const RUNNING_EXPLORES = new Map()
 
+// 探索回来「讲」的时候，用她本人的完整人格 prompt（prompt.md + 记忆 + 事实 + 时间），
+// 这样口吻和平时聊天一致，而不是像另一个助手在汇报。之前只用了句通用指令，
+// 这就是「探索时说的话不像她、很干巴」的直接原因。
+function explorePersona(session) {
+  return () => {
+    try {
+      const mem = loadMemory()
+      // 用出门前的聊天上下文当「最近在聊什么」，让回忆/回溯有个落点
+      const ctxMsgs = Array.isArray(session && session.chatContext) ? session.chatContext : []
+      const lastUser = [...ctxMsgs].reverse().find((m) => m && m.role === 'user')
+      const notes = cleanNotes(mem.notes || {})
+      let recallStr = ''
+      try { if (lastUser) recallStr = recallBlock(recallEpisodes(lastUser.content, mem), mem.summary) } catch {}
+      let factsStr = ''
+      try { factsStr = factsBlock() + '\n\n' + (lastUser ? factsBlockForMessage(lastUser.content) : '') } catch {}
+      return buildSystem(notes, recallStr, '', factsStr, ctxMsgs, { forReport: true })
+    } catch {
+      return ''
+    }
+  }
+}
+
 function exploreDeps(ctx) {
   const toolsDesc = Object.values(EXPLORE_TOOLS).map((t) => '· ' + t.desc).join('\n')
   return {
@@ -2202,6 +2257,30 @@ function exploreDeps(ctx) {
       if (!sid) return null
       return readJsonUrl(threadUrl(sid), null)
     },
+    // 关键词翻旧对话原文：借用聊天里那套 searchHistory，让探索能翻到具体原话。
+    // 遍历所有存档对话，按词频+词长打分，取最相关的几段。
+    searchThreads: (query, hits = 3) => {
+      const terms = String(query || '').split(/\s+/).map((s) => s.trim()).filter((s) => s.length >= 2)
+      if (!terms.length) return ''
+      let names = []
+      try { names = readdirSync(THREADS_URL) } catch { return '' }
+      const chunks = []
+      for (const name of names) {
+        if (!name.endsWith('.json')) continue
+        const data = readJsonUrl(new URL(name, THREADS_URL), null)
+        if (!data || !Array.isArray(data.messages) || !data.messages.length) continue
+        const body = searchHistory(data.messages.slice(-800), terms, { hits: 1, window: 2 })
+        if (body) chunks.push({ title: data.title || '未命名', body, ts: data.updatedAt || '' })
+      }
+      if (!chunks.length) return ''
+      chunks.sort((a, b) => String(b.ts).localeCompare(String(a.ts)))
+      // 不再输出「来自对话『标题』」——标题是对话第一条消息前 20 字，纯噪音，还会把她带偏
+      // （比如老看到「是那种塑封在真空包装里的玉米…」就反复惦记玉米）。只给原话本身，
+      // 多段之间用分隔线隔开即可。
+      return chunks.slice(0, hits)
+        .map((c) => c.body)
+        .join('\n— — —\n')
+    },
   }
 }
 
@@ -2211,9 +2290,12 @@ async function exploreStart(ctx, req, res) {
   try { body = await readJson(req) } catch { body = {} }
   const direction = String((body && body.direction) || '').slice(0, 500)
   const cfg = tune()
-  // 探索用便宜的快模型跑循环，汇报也用它，控制成本
-  const sel = extractSelection(cfg)
-  const meta = createSession({ direction, budget: body && body.budget })
+  // 探索默认用和聊天同一个强模型（v4-pro）。之前用 flash 跑，探索时的判断/总结
+  // 明显比平时说话差一截——换回强模型是「一体感」的关键。
+  const sel = exploreSelection(cfg)
+  // 把出门前的聊天上下文带上，探索才知道自己为什么出发、回来能接上话。
+  const chatContext = Array.isArray(body && body.chatContext) ? body.chatContext : []
+  const meta = createSession({ direction, budget: body && body.budget, chatContext })
   openSse(res)
 
   const onEvent = (type, payload) => sse(res, { type, ...payload })
@@ -2228,6 +2310,7 @@ async function exploreStart(ctx, req, res) {
       deps: exploreDeps(ctx),
       provider: sel.provider,
       model: sel.model,
+      persona: explorePersona(meta),
       onEvent,
     })
     sse(res, {
@@ -2236,9 +2319,70 @@ async function exploreStart(ctx, req, res) {
       status: done.status,
       reason: done.reason,
       card: done.card,
+      // 分段后的汇报，前端逐条出气泡并朗读
+      parts: done.card && Array.isArray(done.card.parts) ? done.card.parts : null,
       used: done.used,
       durationMs: done.durationMs,
     })
+  } catch (e) {
+    sse(res, { type: 'error', message: String((e && e.message) || e).slice(0, 200) })
+  } finally {
+    clearInterval(hb)
+    RUNNING_EXPLORES.delete(meta.id)
+    try { res.end() } catch {}
+  }
+}
+
+// 续跑：对方贴了正文之后，从暂停处继续这一趟。
+// body: { id, text }  text = 对方贴来的正文（可选，不贴也能续走）
+async function exploreResume(ctx, req, res) {
+  let body
+  try { body = await readJson(req) } catch { return sendJson(res, 400, { error: 'bad json' }) }
+  const id = safeId(body && body.id)
+  // 不再截断：对方可能贴整篇长文。全文存成可翻文档，注入第一页。
+  const pastedRaw = String((body && body.text) || '').trim()
+  const meta = id ? readSession(id) : null
+  if (!meta) return sendJson(res, 404, { error: 'not found' })
+  if (meta.status !== 'waiting' && meta.status !== 'paused') return sendJson(res, 400, { error: 'not waiting' })
+  const target = meta.waitingFor && meta.waitingFor.target ? meta.waitingFor.target : ''
+  // 存好对方贴来的正文，下一步会注入给模型
+  if (pastedRaw) {
+    const doc = savePastedDoc(pastedRaw, target || meta.id)
+    if (doc) {
+      meta.injectedDoc = { ...doc, target, firstPage: pastedRaw.slice(0, 4000) }
+      meta.injectedFor = target
+    }
+  }
+  meta.status = 'running'
+  meta.waitingFor = null
+  saveSession(meta)
+
+  const cfg = tune()
+  const sel = exploreSelection(cfg)
+  openSse(res)
+  const onEvent = (type, payload) => sse(res, { type, ...payload })
+  RUNNING_EXPLORES.set(meta.id, meta)
+  const hb = setInterval(() => sse(res, { type: 'ping' }), 5000)
+  try {
+    sse(res, { type: 'start', id: meta.id, title: meta.title, budget: meta.budget, resumed: true })
+    const done = await runExplore(meta, {
+      llmStream: ctx.llm.stream,
+      deps: exploreDeps(ctx),
+      provider: sel.provider,
+      model: sel.model,
+      persona: explorePersona(meta),
+      onEvent,
+      resume: true,
+    })
+    if (done.status === 'waiting') {
+      sse(res, { type: 'need_help', id: done.id, why: done.waitingFor && done.waitingFor.reason, target: done.waitingFor && done.waitingFor.target })
+    } else {
+      sse(res, {
+        type: 'finish', id: done.id, status: done.status, reason: done.reason,
+        card: done.card, parts: done.card && Array.isArray(done.card.parts) ? done.card.parts : null,
+        used: done.used, durationMs: done.durationMs,
+      })
+    }
   } catch (e) {
     sse(res, { type: 'error', message: String((e && e.message) || e).slice(0, 200) })
   } finally {
@@ -2265,7 +2409,7 @@ function exploreReport(ctx, req, res) {
     const cfg = tune()
     const sel = extractSelection(cfg)
     const out = await reportFromJournal(meta, {
-      llmStream: ctx.llm.stream, provider: sel.provider, model: sel.model,
+      llmStream: ctx.llm.stream, provider: sel.provider, model: sel.model, persona: explorePersona(meta),
     })
     return sendJson(res, 200, { ok: true, card: out.card, status: out.status })
   }).catch((e) => sendJson(res, 500, { error: String((e && e.message) || e).slice(0, 160) }))
@@ -2674,7 +2818,7 @@ export function apply(ctx) {
     ctx.webServer.register({
       kind: 'exact',
       path: `${BASE}/explore/start`,
-      handler: (req, res) => { void handlePost(ctx, 'explore-start', req, res) },
+      handler: (req, res) => handlePost(ctx, 'explore-start', req, res),
     }),
   )
   // 探索的 stop / report 路径是 /explore/stop、/explore/report（带子路径），
@@ -2683,14 +2827,21 @@ export function apply(ctx) {
     ctx.webServer.register({
       kind: 'exact',
       path: `${BASE}/explore/stop`,
-      handler: (req, res) => { void handlePost(ctx, 'explore-stop', req, res) },
+      handler: (req, res) => handlePost(ctx, 'explore-stop', req, res),
+    }),
+  )
+  disposers.push(
+    ctx.webServer.register({
+      kind: 'exact',
+      path: `${BASE}/explore/resume`,
+      handler: (req, res) => handlePost(ctx, 'explore-resume', req, res),
     }),
   )
   disposers.push(
     ctx.webServer.register({
       kind: 'exact',
       path: `${BASE}/explore/report`,
-      handler: (req, res) => { void handlePost(ctx, 'explore-report', req, res) },
+      handler: (req, res) => handlePost(ctx, 'explore-report', req, res),
     }),
   )
   for (const name of ['chat', 'notes', 'save', 'model', 'mem-edit', 'episode-edit', 'archive-edit', 'game-move', 'game-over', 'memo', 'memo-write', 'drawing', 'draw-ai', 'chat-bg', 'album', 'xq-say', 'xq-over', 'facts', 'walkmap']) {
@@ -2698,7 +2849,7 @@ export function apply(ctx) {
       ctx.webServer.register({
         kind: 'exact',
         path: `${BASE}/${name}`,
-        handler: (req, res) => void handlePost(ctx, name, req, res),
+        handler: (req, res) => handlePost(ctx, name, req, res),
       }),
     )
   }
@@ -2713,6 +2864,7 @@ async function handlePost(ctx, name, req, res) {
   }
   if (name === 'explore-start') return exploreStart(ctx, req, res)
   if (name === 'explore-stop') return exploreStop(req, res)
+  if (name === 'explore-resume') return exploreResume(ctx, req, res)
   if (name === 'explore-report') return exploreReport(ctx, req, res)
   if (name === 'walkmap') return walkPost(req, res)
   if (name === 'chat') return chat(ctx, req, res)

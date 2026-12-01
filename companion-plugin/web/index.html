@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>闲聊</title>
-<link rel="stylesheet" href="/liao/style.css?v=20261130explore4">
+<link rel="stylesheet" href="/liao/style.css?v=20261201explore14">
 </head>
 <body>
 <div class="companion-layout" id="companion-layout">
@@ -140,6 +140,17 @@
       <div id="explore-live" class="explore-live" hidden>
         <div class="explore-live-title">路上…</div>
         <div id="explore-steps" class="explore-steps"></div>
+      </div>
+      <!-- 她请人帮忙打开某个进不去的页面时，这里出现，贴正文后她接着走 -->
+      <div id="explore-paste" class="explore-paste" hidden>
+        <div class="explore-paste-head">她卡在这个页面，想请你帮打开：</div>
+        <div id="explore-paste-target" class="explore-paste-target"></div>
+        <div id="explore-paste-why" class="explore-paste-why"></div>
+        <textarea id="explore-paste-text" class="explore-paste-text" placeholder="把正文粘到这里（两三段就够，她缺哪块补哪块）；留空则让她自己继续"></textarea>
+        <div class="explore-paste-actions">
+          <button id="explore-paste-send" class="explore-go">贴给她，继续走</button>
+          <button id="explore-paste-skip" class="explore-proposal-skip">不用了，让她自己走</button>
+        </div>
       </div>
       <div class="explore-section-title">这几次出门</div>
       <div id="explore-history" class="explore-history"></div>
@@ -288,8 +299,8 @@
 <link rel="stylesheet" href="/liao/vendor/maplibre-gl.css">
 <script src="/liao/vendor/maplibre-gl.js?v=20261127fog2"></script>
 <script src="/liao/walkmap.js?v=20261130explore"></script>
-<script src="/liao/explore.js?v=20261130explore4"></script>
-<script src="/liao/app.js?v=20261130explore4"></script>
+<script src="/liao/explore.js?v=20261201explore14"></script>
+<script src="/liao/app.js?v=20261201explore14"></script>
 <script>
   // 华为浏览器切回时可能回收页面进程；缓存页面壳，恢复后先把本地对话画出来。
   if ('serviceWorker' in navigator) {

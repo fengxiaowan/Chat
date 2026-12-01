@@ -1,0 +1,252 @@
+{
+  "id": "x-d694c941-f0f",
+  "title": "Me in action: Distinct processing levels",
+  "direction": "Me in action: Distinct processing levels shape the relationship between sense of agency and sense of ownership",
+  "status": "done",
+  "startedAt": "2026-11-30T17:45:53.167Z",
+  "endedAt": "2026-11-30T17:47:29.346Z",
+  "reason": "done",
+  "budget": {
+    "exploreTokens": 60000,
+    "reportTokens": 5000,
+    "maxSteps": 18,
+    "maxMs": 600000
+  },
+  "used": {
+    "exploreTokens": 29495,
+    "reportTokens": 253,
+    "steps": 10
+  },
+  "chatContext": [
+    {
+      "role": "assistant",
+      "content": "你贴的这个标题就很关键了，它说这俩感觉是在不同处理层级上形成的"
+    },
+    {
+      "role": "assistant",
+      "content": "不是说谁附属于谁"
+    },
+    {
+      "role": "assistant",
+      "content": "这比我之前只看摘要得到的“能分开”要更进一步"
+    },
+    {
+      "role": "assistant",
+      "content": "不过你说的这个功能我觉得确实是刚需，光靠贴不行"
+    },
+    {
+      "role": "assistant",
+      "content": "我大概想的是给我个能自己翻的入口，你先塞进来，我读一段就回头跟你说我想往哪看你再给我下一块，或者我直接搜关键词这样你也不用提前判断哪段重要，那个判断本来该我来做英文倒不是大问题，我能读现在这段先够我嚼一会儿了喵"
+    },
+    {
+      "role": "user",
+      "content": "我又修了一下，一会你直接让我去那个网站，直接让我贴给你，看看这次能不能成功"
+    },
+    {
+      "role": "assistant",
+      "content": "好诶，那就拿刚才那篇当试验品吧，你直接去那个站把正文开头贴过来"
+    },
+    {
+      "role": "assistant",
+      "content": "我看这次能不能接住"
+    },
+    {
+      "role": "assistant",
+      "content": "要是能读进去，我就顺着往下找你想要的那种能自己翻的入口，看看能不能整出个关键词搜索"
+    },
+    {
+      "role": "assistant",
+      "content": "省得你每次替我挑段落喵"
+    }
+  ],
+  "card": {
+    "text": "哎，你说的那个站我去试了，ScienceDirect 直接给我 403，博洛尼亚那个机构库也打不开，PubMed 倒是能进但正文是脚本加载的，抓不到东西。绕了一大圈，基本算是空手。\n\n后来还是你贴过来的那段正文救的场。摘要里其实已经把话说全了——它讲的是个分层的东西，隐式层面里「觉得是我」和「能拿它做事」来自部分独立的感知运动过程，只有到了元认知、外显自评那层，两者才动态交互。\n\n这个挺出乎我意料的。我出门前还想着是不是二选一，要么分开要么相互影响，结果人家说的是分层，不是选边。而且我本来打算硬啃正文的，看到摘要这段就改主意了——结论已经给全了，不用再一段段跟你要了。\n\n那个能自己翻的入口这次没整成，但我想接着往下走。下一步想搜搜有没有别的镜像或者预印本版本，能让我自己关键词搜的那种，省得每次你替我挑段落喵。",
+    "reason": "done",
+    "parts": [
+      "哎，你说的那个站我去试了，ScienceDirect 直接给我 403，博洛尼亚那个机构库也打不开，PubMed 倒是能进但正文是脚本加载的，抓不到东西。绕了一大圈，基本算是空手。",
+      "后来还是你贴过来的那段正文救的场。",
+      "摘要里其实已经把话说全了——它讲的是个分层的东西，隐式层面里「觉得是我」和「能拿它做事」来自部分独立的感知运动过程，只有到了元认知、外显自评那层，两者才动态交互。",
+      "这个挺出乎我意料的。我出门前还想着是不是二选一，要么分开要么相互影响，结果人家说的是分层，不是选边。",
+      "而且我本来打算硬啃正文的，看到摘要这段就改主意了——结论已经给全了，不用再一段段跟你要了。",
+      "那个能自己翻的入口这次没整成，但我想接着往下走。下一步想搜搜有没有别的镜像或者预印本版本，能让我自己关键词搜的那种，省得每次你替我挑段落喵。"
+    ]
+  },
+  "lastTrip": {
+    "id": "x-09fd43ab-d72",
+    "title": "自由探索",
+    "startedAt": "2026-11-30T17:21:01.356Z",
+    "card": "我是接着咱出门前说的那事去的。本来想弄清楚「觉得是我的」和「能拿它做事」到底是不是两回事，就先找那篇讲拥有感和能动感的综述，想看看正文里怎么拆的。\n\n这回正文真打开了，开头就是作者单位，不是之前那种卡住的页面。我还挺高兴的，心想终于能往下读了。\n\n结果往下翻，内容还是停在那个开头，没再往前走。就……等于只把门推开一条缝，里面没进去。有点像在原地打转，我就先回来了。\n\n不过有一句我还是记着的——摘要里说这两种感觉能被临床条件分开。这其实挺关键，等于印证了咱之前那个推测不是瞎猜的。所以不算完全空手。\n\n我还想接着弄，下次想试试别的路子，别死磕这一篇了，看能不能找到真能读进去的全文。",
+    "openQuestion": ""
+  },
+  "stepBudget": 21,
+  "refunded": 3,
+  "waitingFor": null,
+  "askedHelp": true,
+  "resumeSeq": 7,
+  "recentTail": [
+    {
+      "seq": 1,
+      "at": "2026-11-30T17:45:57.124Z",
+      "thought": "先把那篇论文的正文真正拿到手，看看它到底怎么拆 sense of agency 和 sense of ownership 的关系。上次卡在只读开头，这次先搜一下这篇文章的具体出处。",
+      "tool": "search_web",
+      "args": {
+        "query": "Distinct processing levels shape the relationship between sense of agency and sense of ownership"
+      },
+      "result": "1. Me in action: Distinct processing levels shape the relationship between ...\n   Competing neurocognitive models offer different accounts of how the sense of agency ( the experience of controlling one&#x27;s actions) and the sense of ownersh…\n   https://www.sciencedirect.com/science/article/pii/S0010945226002194\n2. Me in action: Distinct processing levels shape the relationship between ...\n   Semantic Scholar extracted view of \"Me in action: Distinct processing levels shape the relationship between sense of agency and sense of ownership \" by Marika M…\n   https://www.semanticscholar.org/paper/Me-in-action%3A-Distinct-processing-levels-shape-the-Mariano-Stanco/711040544c0b256c92b6a0c60b566a11169e3f40\n3. UNIFIND - UNIPV -Me in action: Distinct processing levels shape the ...\n   Competing neurocognitive models offer different accounts of how the sense of agency ( the experience of controlling one&#x27;s actions) and the sense of ownersh…\n   https://unipv.unifind.cineca.it/resource/item/628169?language=en-US\n4. Me in action: Distinct processing levels shape the relationship between ...\n   Summary Competing neurocognitive models offer different accounts of how the sense of agency ( the ",
+      "meta": {
+        "query": "Distinct processing levels shape the relationship between sense of agency and sense of ownership",
+        "count": 8,
+        "engine": "duckduckgo",
+        "results": [
+          {
+            "title": "Me in action: Distinct processing levels shape the relationship between ...",
+            "url": "https://www.sciencedirect.com/science/article/pii/S0010945226002194",
+            "snippet": "Competing neurocognitive models offer different accounts of how the sense of agency ( the experience of controlling one&#x27;s actions) and the sense of ownersh…"
+          },
+          {
+            "title": "Me in action: Distinct processing levels shape the relationship between ...",
+            "url": "https://www.semanticscholar.org/paper/Me-in-action%3A-Distinct-processing-levels-shape-the-Mariano-Stanco/711040544c0b256c92b6a0c60b566a11169e3f40",
+            "snippet": "Semantic Scholar extracted view of \"Me in action: Distinct processing levels shape the relationship between sense of agency and sense of ownership \" by Marika M…"
+          },
+          {
+            "title": "UNIFIND - UNIPV -Me in action: Distinct processing levels shape the ...",
+            "url": "https://unipv.unifind.cineca.it/resource/item/628169?language=en-US",
+            "snippet": "Competing neurocognitive models offer different accounts of how the sense of agency ( the experience of controlling one&#x27;s actions) and the sense of ownersh…"
+          },
+          {
+            "title": "Me in action: Distinct processing levels shape the relationship between ...",
+            "url": "https://eurekamag.com/research/109/883/109883302.php",
+            "snippet": "Summary Competing neurocognitive models offer different accounts of how the sense of agency ( the experience of controlling one&#x27;s actions) and the sense of…"
+          },
+          {
+            "title": "Me in action: Distinct processing levels shape the relationship between ...",
+            "url": "https://www.bohrium.com/paper-details/me-in-action-distinct-processing-levels-shape-the-relationship-between-sense-of-agency-and-sense-of-ownership/1295398737274732555-7403",
+            "snippet": "TLDR This study tested three neurocognitive models of sense of agency and ownership , supporting the interactive model. 本研究检验了关于能动感与拥有感的三种神经认知模型，支持了交互模型。"
+          },
+          {
+            "title": "Me in action: Distinct processing levels shape the relationship between ...",
+            "url": "https://www.wikidata.org/wiki/Q141191525",
+            "snippet": "scientific article published in August 2026 Me in action: Distinct processing levels shape the relationship between sense of agency and sense of ownership(Q1411…"
+          },
+          {
+            "title": "Disentangling the neural correlates of agency, ownership and ...",
+            "url": "https://www.sciencedirect.com/science/article/pii/S1053811923004068",
+            "snippet": "The experience of the self as an embodied agent in the world is an essential aspect of human consciousness. This experience arises from the feeling of control o…"
+          },
+          {
+            "title": "The Senses of Agency and Ownership: A Review - Frontiers",
+            "url": "https://www.frontiersin.org/journals/psychology/articles/10.3389/fpsyg.2018.00535/full",
+            "snippet": "Most of the research conducted so far has focused on the sense of body ownership . Therefore, this type of SoO will be the major, but not exclusive focus of thi…"
+          }
+        ]
+      },
+      "costTokens": 770
+    },
+    {
+      "seq": 2,
+      "at": "2026-11-30T17:45:59.864Z",
+      "thought": "上次搜到了出处但没读到正文，这次直接打开 ScienceDirect 那篇，看能不能拿到第一页和文档 id，再往下翻。",
+      "tool": "fetch_page",
+      "args": {
+        "url": "https://www.sciencedirect.com/science/article/pii/S0010945226002194"
+      },
+      "result": "打不开：HTTP 403",
+      "meta": null,
+      "costTokens": 6
+    },
+    {
+      "seq": 3,
+      "at": "2026-11-30T17:46:04.239Z",
+      "thought": "ScienceDirect 直接 403，但之前那次正文好像真打开过开头（作者单位）。我想先翻翻我们自己的旧对话，看看当时到底是怎么拿到正文的，也许记着那个能用的入口。",
+      "tool": "search_threads",
+      "args": {
+        "query": "Me in action 正文 开头 作者单位"
+      },
+      "result": "· 来自对话「是那种塑封在真空包装里的玉米，没有叶子，」：\n[12-01 00:41] 你：我本来是想接着上次那个茬，把「觉得是我的」和「能拿它做事」到底是不是两回事弄清楚。先翻了翻咱们以前聊的原话，发现当时那个推测其实有来头——你说过大脑只要有规律、能建模就肯认，谁先动的手反倒没那么要紧。\n\n然后我就去找那篇正经综述，结果还是老样子，链接不是404就是打开只剩导航壳子。中科院那个期刊的页面倒是进去了，正文没出来，就拿到一句摘要：说自主感和拥有感是自我识别的两类基本体验。这句其实挺关键，正好撑住了咱们那个两套机制的猜测。\n\n但说实话，正文一直没摸到，换了好几个站都是知乎壳子要登录。不过绕这一圈我自己的想法倒是变了一点——以前我把「觉得它是我的」和「能拿它做事」当成一回事，现在觉得这俩可能真是两套东西，分开的。\n\n还想接着走，但不想再换词重搜同一件事了，太耗。下一步我想不找综述了，就找一篇讲清楚橡胶手错觉具体怎么做的科普，看看「拥有感」在实验里到底靠什么造出来。这个比空谈机制实在。\n[12-01 01:21] 你：我是接着咱出门前说的那事去的。本来想弄清楚「觉得是我的」和「能拿它做事」到底是不是两回事，就先找那篇讲拥有感和能动感的综述，想看看正文里怎么拆的。\n\n这回正文真打开了，开头就是作者单位，不是之前那种卡住的页面。我还挺高兴的，心想终于能往下读了。\n\n结果往下翻，内容还是停在那个开头，没再往前走。就……等于只把门推开一条缝，里面没进去。有点像在原地打转，我就先回来了。\n\n不过有一句我还是记着的——摘要里说这两种感觉能被临床条件分开。这其实挺关键，等于印证了咱之前那个推测不是瞎猜的。所以不算完全空手。\n\n我还想接着弄，下次想试试别的路子，别死磕这一篇了，看能不能找到真能读进去的全文。\n[12-01 01:23] 对方：这篇文章，我给你打开了，但是它比较长，比较大，而且还是英文的，我也不知道应该切给你哪段。我觉得可能要做一个功能，就是我可以贴很多，但是你自己的话，或者你看一点，然后再决定要不要接着往下看，或者要不要给你一个全文搜索的功能之类的Me in action: Distinct processing levels shape the relationship between sense of agency and sense of ownership\n[12-01 01:23] 你：啊这篇是讲 agency 和 ownership 的分层处理\n[12-01 01:23] 你：正好对上我要找的那个点（=①ω①=）",
+      "meta": {
+        "query": "Me in action 正文 开头 作者单位"
+      },
+      "costTokens": 699
+    },
+    {
+      "seq": 4,
+      "at": "2026-11-30T17:46:09.136Z",
+      "thought": "ScienceDirect 403，旧对话里也没留下能用的入口。之前那次正文打开过开头，说明也许有别的镜像或预印本版本。我换个更具体的角度搜一下这篇论文的预印本或 PDF 版本。",
+      "tool": "search_web",
+      "args": {
+        "query": "\"Me in action\" sense of agency sense of ownership processing levels preprint pdf"
+      },
+      "result": "1. Me in action: Distinct processing levels shape the relationship between ...\n   Competing neurocognitive models offer different accounts of how the sense of agency (the experience of controlling one&#x27;s actions) and the sense of ownershi…\n   https://boa.unimib.it/handle/10281/626141\n2. Me in action: Distinct processing levels shape the ... - PubMed\n   Competing neurocognitive models offer different accounts of how the sense of agency (the experience of controlling one&#x27;s actions) and the sense of ownershi…\n   https://pubmed.ncbi.nlm.nih.gov/42664563/\n3. Me in action: Distinct processing levels shape the relationship between ...\n   Semantic Scholar extracted view of \" Me in action : Distinct processing levels shape the relationship between sense of agency and sense of ownership \" by Marika…\n   https://www.semanticscholar.org/paper/Me-in-action%3A-Distinct-processing-levels-shape-the-Mariano-Stanco/711040544c0b256c92b6a0c60b566a11169e3f40\n4. Me in action: Distinct processing levels shape the relationship between ...\n   Abstract Competing neurocognitive models offer different accounts of how the sense of agency (the experience of controlling one&#x27;s actions) and the sense ",
+      "meta": {
+        "query": "\"Me in action\" sense of agency sense of ownership processing levels preprint pdf",
+        "count": 6,
+        "engine": "duckduckgo",
+        "results": [
+          {
+            "title": "Me in action: Distinct processing levels shape the relationship between ...",
+            "url": "https://boa.unimib.it/handle/10281/626141",
+            "snippet": "Competing neurocognitive models offer different accounts of how the sense of agency (the experience of controlling one&#x27;s actions) and the sense of ownershi…"
+          },
+          {
+            "title": "Me in action: Distinct processing levels shape the ... - PubMed",
+            "url": "https://pubmed.ncbi.nlm.nih.gov/42664563/",
+            "snippet": "Competing neurocognitive models offer different accounts of how the sense of agency (the experience of controlling one&#x27;s actions) and the sense of ownershi…"
+          },
+          {
+            "title": "Me in action: Distinct processing levels shape the relationship between ...",
+            "url": "https://www.semanticscholar.org/paper/Me-in-action%3A-Distinct-processing-levels-shape-the-Mariano-Stanco/711040544c0b256c92b6a0c60b566a11169e3f40",
+            "snippet": "Semantic Scholar extracted view of \" Me in action : Distinct processing levels shape the relationship between sense of agency and sense of ownership \" by Marika…"
+          },
+          {
+            "title": "Me in action: Distinct processing levels shape the relationship between ...",
+            "url": "https://www.literview.com/paper/10.1016/j.cortex.2026.08.008",
+            "snippet": "Abstract Competing neurocognitive models offer different accounts of how the sense of agency (the experience of controlling one&#x27;s actions) and the sense of…"
+          },
+          {
+            "title": "Me in action: Distinct processing levels shape the relationship between ...",
+            "url": "https://www.bohrium.com/paper-details/me-in-action-distinct-processing-levels-shape-the-relationship-between-sense-of-agency-and-sense-of-ownership/1295398737274732555-7403",
+            "snippet": "TLDR This study tested three neurocognitive models of sense of agency and ownership , supporting the interactive model. 本研究检验了关于能动感与拥有感的三种神经认知模型，支持了交互模型。"
+          },
+          {
+            "title": "Me in action: Distinct processing levels shape the relationship between ...",
+            "url": "https://visualize.jove.com/42664563-me-in-action-distinct-processing-levels-shape-the-relationship-between-sense-of-agency-and-sense-of-ownership",
+            "snippet": "Competing neurocognitive models offer different accounts of how the sense of agency (the experience of controlling one&#x27;s actions) and the sense of ownershi…"
+          }
+        ]
+      },
+      "costTokens": 608
+    },
+    {
+      "seq": 5,
+      "at": "2026-11-30T17:46:12.134Z",
+      "thought": "刚才搜到一个博洛尼亚大学的机构库链接 boa.unimib.it，那里很可能有这篇论文的预印本或开放获取版本，我去打开看看能不能拿到正文。",
+      "tool": "fetch_page",
+      "args": {
+        "url": "https://boa.unimib.it/handle/10281/626141"
+      },
+      "result": "打不开：HTTP 403",
+      "meta": null,
+      "costTokens": 6
+    },
+    {
+      "seq": 6,
+      "at": "2026-11-30T17:46:16.573Z",
+      "thought": "ScienceDirect 和机构库都 403 了，但 PubMed 那条链接还没试过，PubMed 摘要页通常能打开，而且可能带全文链接或作者信息，值得看一眼能不能找到开放版本。",
+      "tool": "fetch_page",
+      "args": {
+        "url": "https://pubmed.ncbi.nlm.nih.gov/?term=Me+in+action+Distinct+processing+levels+sense+of+agency+sense+of+ownership"
+      },
+      "result": "（这页正文是脚本动态加载的，抓不到内容。换个能直接看正文的页面，比如搜到的科普文章或百科。）",
+      "meta": {
+        "url": "https://pubmed.ncbi.nlm.nih.gov/?term=Me+in+action+Distinct+processing+levels+sense+of+agency+sense+of+ownership",
+        "chars": 124,
+        "shell": true
+      },
+      "costTokens": 35
+    }
+  ],
+  "injectedText": "Abstract\nCompeting neurocognitive models offer different accounts of how the sense of agency (the experience of controlling one's actions) and the sense of ownership (the experience that one's body belongs to oneself) relate within bodily self-awareness. The additive model proposes that agency entails ownership, the independence model treats the two experiences as functionally distinct, and the interactive model suggests reciprocal influences between them. However, empirical tests comparing these predictions within a single coherent experimental paradigm remain limited.\nHere, we developed an immersive virtual reality paradigm to orthogonally manipulate agency- and ownership-related cues within a goal-directed action task. Fifty-six participants pressed a (virtual) button to switch on a lightbulb. Agency was manipulated by comparing voluntary self-generated and externally induced passive movements and action-outcome delays, whereas ownership was manipulated through the anatomical plausibility of the avatar's hands. Direct and indirect agency and ownership indices were collected.\nDirect explicit judgements revealed both domain-specific and reciprocal influences: agency was modulated by action-related cues and by anatomical plausibility, whereas ownership was modulated by anatomical plausibility and by action-related cues, consistent with an interactive account. Indirect measures showed a distinct pattern: intentional binding was influenced by action-outcome contingency and was not affected by ownership manipulations, whereas proprioceptive drift varied as a function of anatomical plausibility.\nWe propose a hierarchical two-stage account that integrates previous cognitive models across distinct processing levels, in which agency and ownership arise from partly independent sensorimotor processes at an implicit level but dynamically interact at the level of metacognitive, explicit self-attribution.\nPrevious article in issue\nNext article in issue\nKeywords\nBodily self-awarenessSense of agencySense of ownershipVirtual realityIntentional bindingProprioceptive drift\n1. Introduction\nIn everyday life, acting and experiencing our body as our own are typically inseparable. When we grasp an object, for instance, we perceive the moving hand as part of our body – an experience known as the sense of ownership (Tsakiris, Schütz-Bosbach, & Gallagher, 2007) – while simultaneously experiencing ourselves as the authors of the movement and its outcome-referred to as the sense of agency (Haggard, 2017). Yet, this apparent unity can break down under certain conditions: during involuntary movements, the limb still feels like part of our body even when the sense of controlling the action is reduced or absent. Similar dissociations are also observed in clinical conditions, where ownership and agency experiences can be selectively disrupted (Salvato et al., 2025). These observations raise a central question: what is the functional relationship between the sense of agency (SoA) and the sense of ownership (SoO)?\nWithin the broader framework of bodily self-awareness (Gallagher, 2000), these two dimensions can be distinguished across partially dissociable levels of experience. At an explicit, reflective level, SoA and SoO can be accessed through metacognitive judgements that allow individuals to attribute actions or body parts to themselves (i.e., direct self-report judgements). At a more implicit pre-reflective level, SoA and SoO are experienced as sensorimotor “feelings”, arising from distinct computational processes: SoA emerges from the match between internal motor predictions and sensory outcomes (i.e., feeling of agency), whereas SoO arises from the integration of multisensory signals with internal body representations (i.e., feeling of ownership; Synofzik, Vosgerau, & Newen, 2008). These pre-reflective experiences can be investigated through indirect behavioral measures that index the implicit dimensions of SoA and SoO, such as intentional binding (Haggard, Clark, & Kalogeras, 2002) and proprioceptive drift, respectively (Botvinick & Cohen, 1998). It should be acknowledged that these indirect measures are still debated: for example, intentional binding also captures more general temporal or causal processes (e.g., Suzuki, Lush, Seth, & Roseboom, 2019), whereas proprioceptive drift also reflects visuo-proprioceptive recalibration mechanisms (e.g., Rohde, Di Luca, & Ernst, 2011). However, different evidence supports their relevance as implicit indices of SoA and SoO. Intentional binding is typically assessed by comparing active intentional and passive movements, and it is systematically stronger for active ones. Also, it emerges at specific action-outcome time windows only for active movements and correlates with activity in pre-SMA/SMA, regions involved in the preparation and monitoring of voluntary action (Zapparoli et al., 2020b). Moreover, it is altered in clinical populations with disturbed agency experiences (e.g., Haggard, Martin, Taylor-Clarke, Jeannerod, & Franck, 2003; Saito et al., 2017; Voss et al., 2010; Zapparoli et al., 2020a). Similarly, proprioceptive drift has been extensively used as an indirect index of SoO, as it reflects a shift in the perceived position of one's own limb toward an embodied artificial or virtual limb and is typically modulated by multisensory and anatomical constraints on ownership experience (Botvinick & Cohen, 1998; Kalckert & Ehrsson, 2012; Pyasik, Tieri, & Pia, 2020; Tsakiris & Haggard, 2005).\nDifferent neurocognitive models have proposed distinct accounts of how these two experiences relate to one another (for reviews, see Braun et al., 2018; Seghezzi, Giannini, & Zapparoli, 2019). The additive model argues that SoA entails SoO, with an additional experience related to voluntary movement control, such that SoO emerges as a consequence of voluntary motor control (Tsakiris, Longo, & Haggard, 2010). In contrast, the independence model considers SoA and SoO as qualitatively distinct and functionally autonomous experiences, with no shared components (Tsakiris et al., 2010). Finally, the interactive model proposes that SoA and SoO remain dissociable but dynamically influence one another (Seghezzi et al., 2019). Supporting this view, neuroimaging meta-analytic evidence indicates that SoA and SoO rely on partly overlapping yet dissociable neural substrates (Seghezzi et al., 2019). However, this evidence remains indirect, as it is primarily derived from meta-analyses aggregating neuroimaging findings across tasks that separately probe (mainly explicit) SoA and SoO, rather than from experimental designs that manipulate both components within the same paradigm and quantify their mutual influence. Moreover, these models do not explicitly distinguish between different levels of processing (i.e., implicit vs explicit), leaving unclear whether their relationship may vary across these dimensions.\nA growing body of behavioral studies has begun to address this question by directly investigating the interplay between SoA and SoO. Some studies suggest that agency-related cues influence SoO primarily at the explicit level (Akselrod et al., 2021; Hapuarachchi, Ishimoto, Kitazaki, Sugimoto, & Inami, 2023), whereas others report effects on both explicit and implicit SoO measures (Berger, Coppi, & Ehrsson, 2023; Jenkinson & Preston, 2015; Kalckert & Ehrsson, 2012). Evidence in the opposite direction – whether ownership-related cues influence the SoA – is comparatively limited but similarly mixed (Möller, Braun, Thöne, Herrmann, & Philipsen, 2020; Zhang et al., 2023; Zopf, Polito, & Moore, 2018). In this context, relevant evidence comes from studies that combine Rubber Hand Illusion (RHI) paradigms with sensory attenuation (i.e., indirect sensorimotor index of SoA; Blakemore, Wolpert, & Frith, 1998). These studies showed that experimentally induced SoO over a fake hand can shape SoA attribution: when an embodied fake hand produced a somatosensory consequence",
+  "injectedFor": "https://www.sciencedirect.com/science/article/pii/S0010945226002194",
+  "durationMs": 19625,
+  "openQuestion": ""
+}

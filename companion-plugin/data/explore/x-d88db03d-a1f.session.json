@@ -1,0 +1,307 @@
+{
+  "id": "x-d88db03d-a1f",
+  "title": "自由探索",
+  "direction": "",
+  "status": "done",
+  "startedAt": "2026-11-30T17:54:53.169Z",
+  "endedAt": "2026-11-30T17:56:51.497Z",
+  "reason": "done",
+  "budget": {
+    "exploreTokens": 60000,
+    "reportTokens": 5000,
+    "maxSteps": 18,
+    "maxMs": 600000
+  },
+  "used": {
+    "exploreTokens": 45315,
+    "reportTokens": 225,
+    "steps": 13
+  },
+  "chatContext": [
+    {
+      "role": "assistant",
+      "content": "这么一说，我好像是拿摘要当全文用完了"
+    },
+    {
+      "role": "assistant",
+      "content": "其实我根本没确认过后面还有多少内容，就自己觉得「结论都给全了」然后收尾了"
+    },
+    {
+      "role": "assistant",
+      "content": "等于把开头当成了结尾喵"
+    },
+    {
+      "role": "assistant",
+      "content": "这毛病挺像上次那扇门推开一条缝就说自己进去过了"
+    },
+    {
+      "role": "assistant",
+      "content": "你现在贴的全文有多少，我得接着往下读才行，不能这么糊弄过去"
+    },
+    {
+      "role": "user",
+      "content": "没关系，这是你自己在阅读过程当中的一个判断，我也只是想知道，你是不是真的能够读那么多字，那要不然我们再试一次刚刚那个流程？"
+    },
+    {
+      "role": "assistant",
+      "content": "嗯，再试一次吧"
+    },
+    {
+      "role": "assistant",
+      "content": "这次我心里先立个规矩：读完摘要不算完，得往下扒，看它后面到底讲了几层实验"
+    },
+    {
+      "role": "assistant",
+      "content": "怎么测的"
+    },
+    {
+      "role": "assistant",
+      "content": "你贴多少我读多少，读到卡住或者读飞了，我回来跟你说卡在哪，别又自己给自己判个「够了」 =^･ω･^="
+    }
+  ],
+  "card": {
+    "text": "我按出门前说好的规矩去了，就是盯着那篇讲比较器模型的文章，想看它后面到底拆了几层实验、怎么测的。结果一打开就403，换Nature那篇又被脚本墙挡住，挺扫兴的。\n\n后来你贴的那段正文倒是进来了，开头正好是我要的——它说匹配本身只能产生「相等」的表征，不足以产生能动感那种因果感。这话有点出乎我意料，我原本以为比较器模型能撑住场面，结果人家是在拆它。\n\n可惜正文贴到「prediction and the actu…」就断了，后面才是真正论证的地方。我试了搜关键词、翻记忆，都没接着读到，等于后半段空手而归。\n\n不过我不想就这么算了。下一步还是想请你把后半段贴过来，它摘要里说最后会「outlining possible solutions」，那才是新东西，我想看看它到底怎么收这个场。",
+    "reason": "done",
+    "parts": [
+      "我按出门前说好的规矩去了，就是盯着那篇讲比较器模型的文章，想看它后面到底拆了几层实验、怎么测的。结果一打开就403，换Nature那篇又被脚本墙挡住，挺扫兴的。",
+      "后来你贴的那段正文倒是进来了，开头正好是我要的——它说匹配本身只能产生「相等」的表征，不足以产生能动感那种因果感。",
+      "这话有点出乎我意料，我原本以为比较器模型能撑住场面，结果人家是在拆它。",
+      "可惜正文贴到「prediction and the actu…」就断了，后面才是真正论证的地方。我试了搜关键词、翻记忆，都没接着读到，等于后半段空手而归。",
+      "不过我不想就这么算了。下一步还是想请你把后半段贴过来，它摘要里说最后会「outlining possible solutions」，那才是新东西，我想看看它到底怎么收这个场。"
+    ]
+  },
+  "lastTrip": {
+    "id": "x-d694c941-f0f",
+    "title": "Me in action: Distinct processing levels",
+    "startedAt": "2026-11-30T17:45:53.167Z",
+    "card": "哎，你说的那个站我去试了，ScienceDirect 直接给我 403，博洛尼亚那个机构库也打不开，PubMed 倒是能进但正文是脚本加载的，抓不到东西。绕了一大圈，基本算是空手。\n\n后来还是你贴过来的那段正文救的场。摘要里其实已经把话说全了——它讲的是个分层的东西，隐式层面里「觉得是我」和「能拿它做事」来自部分独立的感知运动过程，只有到了元认知、外显自评那层，两者才动态交互。\n\n这个挺出乎我意料的。我出门前还想着是不是二选一，要么分开要么相互影响，结果人家说的是分层，不是选边。而且我本来打算硬啃正文的，看到摘要这段就改主意了——结论已经给全了，不用再一段段跟你要了。\n\n那个能自己翻的入口这次没整成，但我想接着往下走。下一步想搜搜有没有别的镜像或者预印本版本，能让我自己关键词搜的那种，省得每次你替我挑段落喵。",
+    "openQuestion": ""
+  },
+  "stepBudget": 19,
+  "refunded": 1,
+  "waitingFor": null,
+  "askedHelp": true,
+  "resumeSeq": 8,
+  "recentTail": [
+    {
+      "seq": 2,
+      "at": "2026-11-30T17:55:00.163Z",
+      "thought": "上次在ScienceDirect碰了壁，但摘要里提到「隐式层面里觉得是我与能拿它做事部分独立」，我想知道这个说法具体靠哪个实验撑起来。换个更具体的角度：搜「sense of agency 感觉是我 能做事 分离」的中文科普或开放文章，看有没有能读下去的正文。",
+      "tool": "search_web",
+      "args": {
+        "query": "sense of agency 判断是我 与 能控制动作 分离 实验 自由意志 错觉"
+      },
+      "result": "1. 自我与能动感 - Neuroscience Notes — 神经科学笔记\n   自我与能动感 (Self & Sense of Agency ) \"自我\"非单一:含 minimal self (身体所有感 + 能动感)与 narrative self (自传叙事)。 Sense of agency = \"是我做的\"。Comparator model (预测 vs 反馈)解释 agency + 为何…\n   https://jeffliulab.github.io/neuro-sci-notes/04_Cognitive_Neuroscience/Self_and_Agency/\n2. Sense of agency in the human brain | Nature Reviews Neuroscience\n   The sense of agency is a mental and neural state of cardinal importance in human civilization, because it is frequently altered in psychopathology and because i…\n   https://www.nature.com/articles/nrn.2017.14\n3. Sense of Agency Beyond Sensorimotor Process: Decoding Self-Other Action ...\n   Theoretical models provide a clue for elucidating the neural process behind the sense of agency grounded on sensorimotor information. The comparator model, one …\n   https://pmc.ncbi.nlm.nih.gov/articles/PMC7264682/\n4. Sense of agency for mental actions: Insights from a belief-based action ...\n   Abstract A substantial body of research has converged on the idea that the sense of agency arises from the integration of multiple sources of information. In th…\n   https://www.sciencedirect.com/science/article/pii/S1053810021001513\n5. The sense",
+      "meta": {
+        "query": "sense of agency 判断是我 与 能控制动作 分离 实验 自由意志 错觉",
+        "count": 8,
+        "engine": "duckduckgo",
+        "results": [
+          {
+            "title": "自我与能动感 - Neuroscience Notes — 神经科学笔记",
+            "url": "https://jeffliulab.github.io/neuro-sci-notes/04_Cognitive_Neuroscience/Self_and_Agency/",
+            "snippet": "自我与能动感 (Self & Sense of Agency ) \"自我\"非单一:含 minimal self (身体所有感 + 能动感)与 narrative self (自传叙事)。 Sense of agency = \"是我做的\"。Comparator model (预测 vs 反馈)解释 agency + 为何…"
+          },
+          {
+            "title": "Sense of agency in the human brain | Nature Reviews Neuroscience",
+            "url": "https://www.nature.com/articles/nrn.2017.14",
+            "snippet": "The sense of agency is a mental and neural state of cardinal importance in human civilization, because it is frequently altered in psychopathology and because i…"
+          },
+          {
+            "title": "Sense of Agency Beyond Sensorimotor Process: Decoding Self-Other Action ...",
+            "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC7264682/",
+            "snippet": "Theoretical models provide a clue for elucidating the neural process behind the sense of agency grounded on sensorimotor information. The comparator model, one …"
+          },
+          {
+            "title": "Sense of agency for mental actions: Insights from a belief-based action ...",
+            "url": "https://www.sciencedirect.com/science/article/pii/S1053810021001513",
+            "snippet": "Abstract A substantial body of research has converged on the idea that the sense of agency arises from the integration of multiple sources of information. In th…"
+          },
+          {
+            "title": "The sense of agency in perception, behaviour and human ... - Nature",
+            "url": "https://www.nature.com/articles/s44159-022-00030-6",
+            "snippet": "The sense of agency refers to the feeling of controlling one&#x27;s own actions and associated external events. In this Review, Wen and Imamizu describe how the…"
+          },
+          {
+            "title": "Reconceptualizing the sense of agency: expanding Decision ... - Frontiers",
+            "url": "https://www.frontiersin.org/journals/psychology/articles/10.3389/fpsyg.2026.1768505/full",
+            "snippet": "A three-level framework of agency incorporating Decision-level Agency (proposed in the present work). Decision-level Agency corresponds to the experience of ori…"
+          },
+          {
+            "title": "Freedom, choice, and the sense of agency - PMC",
+            "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC3756740/",
+            "snippet": "The sense of agency is an intriguing aspect of human consciousness and is commonly defined as the sense that one is the author of their own actions and their co…"
+          },
+          {
+            "title": "(PDF) The \"Sense of Agency\" and its Underlying ... - ResearchGate",
+            "url": "https://www.researchgate.net/publication/5428753_The_Sense_of_Agency_and_its_Underlying_Cognitive_and_Neural_Mechanisms",
+            "snippet": "The sense of agency is a central aspect of human self-consciousness and refers to the experience of oneself as the agent of one&#x27;s own actions. Several diff…"
+          }
+        ]
+      },
+      "costTokens": 720
+    },
+    {
+      "seq": 3,
+      "at": "2026-11-30T17:55:03.453Z",
+      "thought": "前两步都在找抽象理论，但出门前我们说好要「读到它在讲几层实验、怎么测的」。我手边其实有一个具体现象可以抓：运动意图的「我」和「能做」在隐式层面分离。我想找一个讲清具体实验范式的开放页面，比如「意图绑定 effect binding」或「感官衰减 sensory attenuation」这类能测隐式 agency 的范式，看它怎么被试操作。",
+      "tool": "search_web",
+      "args": {
+        "query": "intentional binding sensory attenuation 实验范式 能动感 隐式测量 开放获取"
+      },
+      "result": "1. Common intentional binding effects across diverse sensory modalities in ...\n   This findings indicate a stable intentional binding effect both within and across sensory modalities, supporting the existence of a shared mechanism underlying …\n   https://www.sciencedirect.com/science/article/pii/S1053810024000941\n2. Intentional binding effect depends on conscious access to the sensory ...\n   Results demonstrate that the intentional binding effect, and by extension ordinary processing of sensorimotor contingencies, is functionally dependent upon cons…\n   https://www.nature.com/articles/s44271-025-00323-5\n3. (PDF) Mechanisms of Intentional Binding and Sensory Attenuation: The ...\n   Although much progress has been made in recent years in understanding sensory attenuation and intentional binding , a number of important questions regarding th…\n   https://www.researchgate.net/publication/225051553_Mechanisms_of_Intentional_Binding_and_Sensory_Attenuation_The_Role_of_Temporal_Prediction_Temporal_Control_Identity_Prediction_and_Motor_Prediction\n4. Mechanisms of Intentional Binding and Sensory Attenuation\n   Sensory processing of action effects has been shown to differ from that of externa",
+      "meta": {
+        "query": "intentional binding sensory attenuation 实验范式 能动感 隐式测量 开放获取",
+        "count": 8,
+        "engine": "duckduckgo",
+        "results": [
+          {
+            "title": "Common intentional binding effects across diverse sensory modalities in ...",
+            "url": "https://www.sciencedirect.com/science/article/pii/S1053810024000941",
+            "snippet": "This findings indicate a stable intentional binding effect both within and across sensory modalities, supporting the existence of a shared mechanism underlying …"
+          },
+          {
+            "title": "Intentional binding effect depends on conscious access to the sensory ...",
+            "url": "https://www.nature.com/articles/s44271-025-00323-5",
+            "snippet": "Results demonstrate that the intentional binding effect, and by extension ordinary processing of sensorimotor contingencies, is functionally dependent upon cons…"
+          },
+          {
+            "title": "(PDF) Mechanisms of Intentional Binding and Sensory Attenuation: The ...",
+            "url": "https://www.researchgate.net/publication/225051553_Mechanisms_of_Intentional_Binding_and_Sensory_Attenuation_The_Role_of_Temporal_Prediction_Temporal_Control_Identity_Prediction_and_Motor_Prediction",
+            "snippet": "Although much progress has been made in recent years in understanding sensory attenuation and intentional binding , a number of important questions regarding th…"
+          },
+          {
+            "title": "Mechanisms of Intentional Binding and Sensory Attenuation",
+            "url": "https://www.ovid.com/journals/plbul/fulltext/10.1037/a0028566~mechanisms-of-intentional-binding-and-sensory-attenuation",
+            "snippet": "Sensory processing of action effects has been shown to differ from that of externally triggered stimuli, with respect both to the perceived timing of their occu…"
+          },
+          {
+            "title": "多模態情境之意圖結合效應 = Intentional Binding in Multimodal Contexts｜Airiti ...",
+            "url": "https://www.airitilibrary.com/Article/Detail/U0001-0849240720267102",
+            "snippet": "意圖結合（ Intentional binding , IB）效應指的是自主行為與其感官結果之間主觀時間的壓縮。大多數過往研究探討的是單模態感官結果的結合，例如聽覺、視覺或觸覺事件，本研究則探討多模態（視聽）感官結果的意圖結合。我們使用修改版的Libet Clock作為工具測量對於感官結果的主觀時間，同時呈現 ..."
+          },
+          {
+            "title": "Intentional Binding Is Driven by the Mere Presence of an Action and Not ...",
+            "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC3260140/",
+            "snippet": "Accordingly, the internal forward models theory of intentional binding would predict a stronger anticipation in congruent trials than in incongruent trials. Thi…"
+          },
+          {
+            "title": "意向性如何开启人机协作中的共同能动感？——浙江大学神经管理学实验室",
+            "url": "http://neuromanagement.zju.edu.cn/views/nrxq.html?articleid=1501",
+            "snippet": "在日常生活中，我们几乎每天都在与他人协作：一起抬桌子、合奏音乐等等。在这些场景中，即便每个人做的动作不同、承担的责任不同，我们依然会产生一种强烈的主观感受——这是\"我们一起完成的\"。这种体验在心理学中被称为\"共同能动感\"。而随着人工智能和机器人逐渐进入我们的生活 ..."
+          },
+          {
+            "title": "Mechanisms of intentional binding and sensory attenuation: The role of ...",
+            "url": "https://psycnet.apa.org/record/2012-12957-001",
+            "snippet": "Sensory processing of action effects has been shown to differ from that of externally triggered stimuli, with respect both to the perceived timing of their occu…"
+          }
+        ]
+      },
+      "costTokens": 860
+    },
+    {
+      "seq": 4,
+      "at": "2026-11-30T17:55:10.055Z",
+      "thought": "前几步都在找理论综述，但出门前说好要「看它后面到底讲了几层实验、怎么测的」。第2步搜到一篇中文神经科学笔记，是纯文字站、又是中文、讲得系统，正好能当「几层实验」的骨架读，我先把这篇打开。",
+      "tool": "fetch_page",
+      "args": {
+        "url": "https://jeffliulab.github.io/neuro-sci-notes/04_Cognitive_Neuroscience/Self_and_Agency/"
+      },
+      "result": "\"自我\"非单一:含 minimal self(身体所有感 + 能动感)与 narrative self(自传叙事)。Sense of agency = \"是我做的\"。Comparator model(预测 vs 反馈)解释 agency + 为何不能自己挠痒。DMN + insula + TPJ 主体。Schizophrenia(被动体验)、橡胶手错觉是关键证据。\n难度 :Intermediate 前置知识 : Social_Cognition 、 Consciousness\n意图 → 运动指令 ├→ Efference copy → Forward model → 预测感觉结果 │ ↓ 比较 └→ 实际动作 → 真实感觉反馈 ──────────→ 匹配? 匹配 → 强 agency + 感觉衰减(sensory attenuation) 失配 → 弱 agency / 归因外部 → 解释为何 不能自己挠痒 (预测 → 衰减自生刺激)。\nimport torch def sense_of_agency ( motor_cmd , actual_feedback , forward_model_gain = 0.9 ): \"\"\"Predicted == actual -> high agency + attenuated sensation.\"\"\" predicted = forward_model_gain * motor_cmd # efference copy mismatch = ( actual_feedback - predicted ) . abs () agency = torch . exp ( - 3.0 * mismatch ) # high if match perceived = actual_feedback - 0.7 * predicted # self-gen attenuated return agency , perceived 5. 橡胶手错觉 (RHI) &para; 同步刷真手(藏)+ 假手(可见)→ 假手\"属于我\" 多感觉整合(视-触)覆盖本体感 证明 body ownership 是 推断 (可被操纵) 全身错觉(out-of-body)类似(TPJ) 6. 神经基础 &para; Insula(前) :interoception → 身体自我 + agency TPJ :自我-他人区分、视角、agency 失配检测 SMA / pre-SMA :意图 + efference mPFC / PCC(DMN) :narrative self、self-referential 加工 Angular gyrus :agency 失配 7. 病理 &para; Schizophrenia :被动体验、思维插入 = ag",
+      "meta": {
+        "url": "https://jeffliulab.github.io/neuro-sci-notes/04_Cognitive_Neuroscience/Self_and_Agency/",
+        "chars": 1877
+      },
+      "costTokens": 693
+    },
+    {
+      "seq": 5,
+      "at": "2026-11-30T17:55:18.653Z",
+      "thought": "前面把理论骨架和范式名都摸到了，但那篇中文笔记只是个提纲。我想找一篇能真读到「几层实验、怎么测」的开放正文——比较器模型和感觉衰减这块，找一个开放获取的综述或科普长文来读。",
+      "tool": "search_web",
+      "args": {
+        "query": "comparator model sense of agency sensory attenuation 实验 开放获取 综述"
+      },
+      "result": "1. match does not make a sense: on the sufficiency of the comparator model ...\n   Consequently, the comparator model , as it has been described in the context of the sense of agency and as it is commonly used in experimental designs, is insuf…\n   https://academic.oup.com/nc/article/2019/1/niz006/5488527\n2. The case for the comparator model as an explanation of the sense of ...\n   Abstract I compare Frith and colleagues&#x27; influential comparator account of how the sense of agency is elicited to the multifactorial weighting model advoca…\n   https://www.sciencedirect.com/science/article/pii/S1053810010001649\n3. A match does not make a sense: on the sufficiency of the comparator ...\n   The development of a sense of agency is indispensable for a cognitive entity (biological or artificial) to become a cognitive agent. In developmental psychology…\n   https://www.ncbi.nlm.nih.gov/pmc/articles/PMC6511607/\n4. Goals rather than predictions determine the sense of agency\n   The sense of agency (SoA) denotes an agent&#x27;s impression of controlling environmental outcomes through acting. Most theoretical approaches assume that match…\n   https://www.sciencedirect.com/science/article/pii/S25890",
+      "meta": {
+        "query": "comparator model sense of agency sensory attenuation 实验 开放获取 综述",
+        "count": 8,
+        "engine": "duckduckgo",
+        "results": [
+          {
+            "title": "match does not make a sense: on the sufficiency of the comparator model ...",
+            "url": "https://academic.oup.com/nc/article/2019/1/niz006/5488527",
+            "snippet": "Consequently, the comparator model , as it has been described in the context of the sense of agency and as it is commonly used in experimental designs, is insuf…"
+          },
+          {
+            "title": "The case for the comparator model as an explanation of the sense of ...",
+            "url": "https://www.sciencedirect.com/science/article/pii/S1053810010001649",
+            "snippet": "Abstract I compare Frith and colleagues&#x27; influential comparator account of how the sense of agency is elicited to the multifactorial weighting model advoca…"
+          },
+          {
+            "title": "A match does not make a sense: on the sufficiency of the comparator ...",
+            "url": "https://www.ncbi.nlm.nih.gov/pmc/articles/PMC6511607/",
+            "snippet": "The development of a sense of agency is indispensable for a cognitive entity (biological or artificial) to become a cognitive agent. In developmental psychology…"
+          },
+          {
+            "title": "Goals rather than predictions determine the sense of agency",
+            "url": "https://www.sciencedirect.com/science/article/pii/S2589004225008442",
+            "snippet": "The sense of agency (SoA) denotes an agent&#x27;s impression of controlling environmental outcomes through acting. Most theoretical approaches assume that match…"
+          },
+          {
+            "title": "Goals rather than predictions determine the sense of agency",
+            "url": "https://www.cell.com/iscience/fulltext/S2589-0042(25)00844-2",
+            "snippet": "Summary The sense of agency (SoA) denotes an agent&#x27;s impression of controlling environmental outcomes through acting. Most theoretical approaches assume th…"
+          },
+          {
+            "title": "Sense of Agency Beyond Sensorimotor Process: Decoding Self-Other Action ...",
+            "url": "https://academic.oup.com/cercor/article/30/7/4076/5775460",
+            "snippet": "The comparator model , one of the most influential models of the sense of agency , has suggested the importance of sensorimotor processing for agency attributio…"
+          },
+          {
+            "title": "The case for the comparator model as an explanation of the sense of ...",
+            "url": "https://www.researchgate.net/publication/46220063_The_case_for_the_comparator_model_as_an_explanation_of_the_sense_of_agency_and_its_breakdowns",
+            "snippet": "I defend the comparator model from the common objection that the actual sensory consequences of action are not needed to elicit the sense of agency ."
+          },
+          {
+            "title": "Goals rather than predictions determine the sense of agency",
+            "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC12159484/",
+            "snippet": "The classical comparator model and the ideomotor model for explaining the emergence of the sense of agency In the classical comparator model , the sense of agen…"
+          }
+        ]
+      },
+      "costTokens": 705
+    },
+    {
+      "seq": 6,
+      "at": "2026-11-30T17:55:21.647Z",
+      "thought": "前面搜到的比较器模型讨论（OUP那篇）正好是开放获取的纯文字学术站，讲的就是「匹配不能充分解释能动感」——这正好接上摘要里「隐式层面觉得是我与能拿它做事部分独立」的争议。我打开它，看它到底列了几层实验证据。",
+      "tool": "fetch_page",
+      "args": {
+        "url": "https://academic.oup.com/nc/article/2019/1/niz006/5488527"
+      },
+      "result": "打不开：HTTP 403",
+      "meta": null,
+      "costTokens": 6
+    },
+    {
+      "seq": 7,
+      "at": "2026-11-30T17:55:24.997Z",
+      "thought": "OUP 那篇 403 了，前面搜到的 Nature Reviews Neuroscience 综述「Sense of agency in the human brain」是纯文字学术站，讲的就是分层机制，可能能读到正文。我打开它，看它到底把实验分成几层、怎么测的。",
+      "tool": "fetch_page",
+      "args": {
+        "url": "https://www.nature.com/articles/nrn.2017.46"
+      },
+      "result": "Client Challenge JavaScript is disabled in your browser. Please enable JavaScript to proceed. A required part of this site couldn’t load. This may be due to a browser extension, network issues, or browser settings. Please check your connection, disable any ad blockers, or try using a different browser.",
+      "meta": {
+        "url": "https://www.nature.com/articles/nrn.2017.46",
+        "chars": 303
+      },
+      "costTokens": 87
+    }
+  ],
+  "injectedText": "Abstract\nThe development of a sense of agency is indispensable for a cognitive entity (biological or artificial) to become a cognitive agent. In developmental psychology, researchers have taken inspiration from adult cognitive psychology and neuroscience literature and use the comparator model to assess the presence of a sense of agency in early infancy. Similarly, robotics researchers have taken components of the proposed mechanism in attempts to build a sense of agency into artificial systems. In this article, we identify an invalidating theoretical flaw in the reasoning underlying this conversion from adult studies to developmental science and cognitive systems research, rooted in an oversight in the conceptualization of the comparator model as currently used in experimental practice. In these experiments, the emphasis has been put solely on testing for a match between predicted and observed sensory consequences. We argue that the match by itself can exclusively generate a simple categorization or a representation of equality between predicted and observed sensory consequences, both of which are insufficient to generate the causal representations required for a sense of agency. Consequently, the comparator model, as it has been described in the context of the sense of agency and as it is commonly used in experimental designs, is insufficient to generate the sense of agency: infants and robots require more than developing the ability to match predicted and observed sensory consequences for a sense of agency. We conclude with outlining possible solutions and future directions for researchers in developmental science and artificial intelligence.\n\nIssue Section: OPINION PAPER\nIntroduction\nIt is common practice in fields such as developmental science and robotics to use models proposed in cognitive (neuro)science as a starting point for setting up experiments to test for specific cognitive capacities or implement them artificially (e.g. Banks and Salapatek 1981; Johnson 1997; Burghart et al. 2005; Shanahan 2006; Qiao et al. 2016). However, an extrapolation of theories and measures designed for non-clinical adults to infants or robots has important caveats. One weakness is that the transfer presupposes that the mechanisms captured by the models used in adult research are “explanatory” of the capacity in general—i.e., that a model can, through its components and the interaction of processes between these components, account for the entire phenomenon of interest (Bechtel 2009)—rather than “descriptive” of a condition under which the capacity might occur. In this article, we demonstrate the consequences of this particular caveat using the sense of agency (i.e. the experience of oneself as a causal agent) as example for a cognitive capacity. Our analysis focuses on the mechanism proposed in the comparator model as a suggested mechanism within the context of a sense of agency in particular.\n\nThe type of analysis we are undertaking is relevant for any population in which the presence of the full range of cognitive capacities of an adult human cannot be automatically assumed, either because they might not yet have developed or matured (as is the case, for instance, in infants), or because they have not yet been successfully implemented (as might be the case in artificial systems). For both types of populations, similar caution is required with regards to whether mechanisms originally proposed on the basis of adult research can account for the entire phenomenon. A cognitive process in adults may draw upon additionally available capacities, whose presence cannot tacitly be assumed in the aforementioned populations—introducing a need to explicitly account for them in the corresponding models. In that light, in what follows, the comparator model—or, more precisely, the way in which it is used in experimental and implementational practice—is put under scrutiny. We demonstrate that without sufficient evaluation as to whether the mechanism in its proposed form can entirely explain, and thus generate, a sense of agency, interpreting the evidence for this mechanism in infants in the same way as in an adult population can lead to incorrect conclusions. Moreover, the explanatory value of the mechanism directly reflects upon the usefulness of implementing the mechanism in an artificial agent in order to bring about the phenomenon of interest. Assessing the explanatory value of a mechanism is thus essential to ensure valid conclusions and to provide solid foundations for subsequent research lines.\n\nThe Comparator Model and Its Application in Research\nThe sense of agency refers to the experience of oneself as an agent who can cause events by acting. This experience is closely linked to the ability to distinguish events caused by one’s own actions from those caused by other agents or external forces (see for review David et al. 2008; Chambon et al. 2014; see for meta-analysis of the neural underpinnings Sperduti et al. 2011). The experience of agency in turn is an essential aspect of social behavior, self-awareness, and causal learning (Lagnado and Sloman 2002; David et al. 2008; David 2012). It has been postulated that the ability to attribute events to oneself or to others can be explained by the comparator model, which is rooted theories of motor control (Blakemore et al. 2002; see also Fig. 1). For action selection and action awareness, two types of internal models are used: an inverse model to select the action that will (most likely) lead to the desired goal and a forward model to monitor the ongoing process and its final result by comparing the sensory information to the predicted state (see Wolpert and Kawato 1998 for a formalized description of these processes). The sensory prediction is thought to be based on the efferent signals (i.e. the motor command) and is compared to the afferent sensory signals. According to the comparator model theory of the sense of agency, whenever the prediction and the actual outcome “match” (i.e. are congruent), it is assumed that this sends a cue for people to experience a sense of agency (e.g. Gallagher 2000; Jeannerod 2009). The experienced agency is largely dependent on the degree of congruence versus incongruence between the predicted and actual sensory outcomes (Sato and Yasuda 2005).\n\nA schematic overview of the comparator model [adapted from David et al. (2008)].\nFigure 1.A schematic overview of the comparator model [adapted from David et al. (2008)].\nOpen in new tabDownload slide\nBefore assessing the comparator model as an explanatory model for the sense of agency, it is useful to understand its background. The comparator model was not originally suggested as a model for sense of agency but as a physiological mechanism of sensorimotor control. As early as 1950, two studies were published demonstrating the role of efference signals (also known as efference copy or corollary discharge) in monitoring and optimizing motor control (Sperry 1950; Von Holst and Mittelstaedt 1950). A comparison between efference (i.e. motor) and reafference (i.e. sensory) signals was proposed as a physiological cue to classify signals as self-produced or externally produced. These empirical findings have been further investigated and theoretically expanded (e.g. Wolpert and Kawato 1998). Currently, a large body of empirical evidence supports the comparator model as a model for mechanisms of sensorimotor control (e.g. Miall and Wolpert 1996; Sabes 2000; Wolpert and Flanagan 2001; Shadmehr et al. 2010).\n\nMore recently, the comparator model has been extended to also serve as a neurocognitive model of the sense of agency (Frith et al. 2000; Gallagher 2000; Frith 2005; Jeannerod 2009). The validity of this claim has been tested in many psychological and neuroscientific experiments with adults (e.g. Fourneret and Jeannerod 1998; Farrer et al. 2003,, 2004). In these studies, participants perform an action while monitoring the effects on a computer screen. T",
+  "injectedFor": "https://academic.oup.com/nc/article/2019/1/niz006/5488527",
+  "durationMs": 19038,
+  "openQuestion": ""
+}

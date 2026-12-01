@@ -46,6 +46,11 @@
     box.appendChild(d)
     // 只留最近 8 行，避免长探索把面板撑爆
     while (box.childElementCount > 8) box.removeChild(box.firstElementChild)
+    // 始终停在最下端。两个坑：
+    //  1) 真正滚动的是外层 .explore-live，不是这层 .explore-steps；
+    //  2) 必须等下一帧再设，否则新元素还没布局、scrollHeight 是旧值。
+    const scroller = box.closest('.explore-live') || box
+    requestAnimationFrame(() => { scroller.scrollTop = scroller.scrollHeight })
   }
 
   // ---------- 历史 ----------
@@ -62,7 +67,14 @@
         return
       }
       box.innerHTML = ''
-      for (const item of list.slice(0, 12)) box.appendChild(await renderCard(item))
+      // 只渲染最近 10 次；更早的不删、仍在服务器留档，只是不在这里展开
+      for (const item of list.slice(0, 10)) box.appendChild(await renderCard(item))
+      if (list.length > 10) {
+        const more = document.createElement('div')
+        more.className = 'explore-empty'
+        more.textContent = '更早的 ' + (list.length - 10) + ' 次已留档，暂不显示'
+        box.appendChild(more)
+      }
     } catch {
       box.innerHTML = '<div class="explore-empty">读取失败。</div>'
     }
@@ -78,6 +90,8 @@
     head.appendChild(name)
     if (item.status === 'running') {
       const b = document.createElement('span'); b.className = 'badge'; b.textContent = '在走'; head.appendChild(b)
+    } else if (item.status === 'waiting') {
+      const b = document.createElement('span'); b.className = 'badge'; b.textContent = '等你贴正文'; head.appendChild(b)
     } else if (item.status === 'interrupted') {
       const b = document.createElement('span'); b.className = 'badge'; b.textContent = '断了'; head.appendChild(b)
     } else if (item.reason && item.reason !== 'done') {
@@ -87,11 +101,23 @@
 
     const text = document.createElement('div')
     text.className = 'explore-card-text'
+    // 默认折叠：只显示标题行，点一下才展开看内容。历史多了也不至于长得没边。
+    text.hidden = true
     wrap.appendChild(text)
 
     const meta = document.createElement('div')
     meta.className = 'explore-card-meta'
+    meta.hidden = true
     wrap.appendChild(meta)
+
+    head.classList.add('collapsible')
+    head.title = '点开展开 / 收起'
+    head.addEventListener('click', () => {
+      const open = text.hidden
+      text.hidden = !open
+      meta.hidden = !open
+      head.classList.toggle('open', open)
+    })
 
     // 先放占位，再异步补详情（列表接口只有摘要，汇报卡在详情里）
     text.textContent = '…'
@@ -101,6 +127,18 @@
       const card = d && d.card
       if (card && card.text && card.text.trim()) {
         text.textContent = card.text
+      } else if (item.status === 'waiting') {
+        // 这趟停在「等你帮打开页面」，展开后可以直接贴正文续跑
+        const w = d && d.waitingFor
+        text.textContent = '她卡在一个打不开的页面，想请你帮看看。'
+        const again = document.createElement('button')
+        again.className = 'explore-again'
+        again.textContent = '贴正文 / 让她继续'
+        again.addEventListener('click', () => {
+          head.classList.add('open'); text.hidden = false; meta.hidden = false
+          showPastePanel({ id: item.id, target: w && w.target, why: w && w.reason })
+        })
+        wrap.appendChild(again)
       } else if (item.status === 'interrupted' || item.status === 'done' || item.status === 'stopped') {
         // 不管是因为中断还是汇报失败，只要没留下文字，都给她一个补讲的机会
         text.textContent = item.status === 'interrupted' ? '这趟走到一半断了，没留下汇报。' : '这趟没留下文字。'
@@ -147,10 +185,16 @@
   // ---------- 开一趟 ----------
   async function start() {
     if (running) return
-    const dir = ($('explore-direction') || {}).value || ''
+    const dirEl = $('explore-direction')
+    const dir = (dirEl || {}).value || ''
+    // 出门前你们在聊什么：让探索有来龙去脉，不然会前言不搭后语
+    let chatContext = []
+    try { chatContext = window.CompanionContext ? window.CompanionContext.recent(10) : [] } catch {}
     clearSteps()
     setRunning(true)
     setStatus('正在出门…')
+    // 点了就清空输入框：主题已经记进这次探索里了，留在框里容易误以为没生效
+    if (dirEl) dirEl.value = ''
     // 立即给出可见反馈：否则从点击到第一步之间有几秒空白，像没反应
     addStep('她收拾了一下，准备出门…', 'thinking')
     const live = $('explore-live')
@@ -161,7 +205,7 @@
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'same-origin',
-        body: JSON.stringify({ direction: dir.trim() }),
+        body: JSON.stringify({ direction: dir.trim(), chatContext }),
         signal: abortCtl.signal,
       })
       if (!resp.ok || !resp.body) throw new Error('HTTP ' + resp.status)
@@ -221,11 +265,80 @@
           d.textContent = '—— ' + (evt.text || '')
           box.appendChild(d)
         }
+        // 回来后把收获带回聊天窗口，这样聊天里的她能接着讲，而不是两套人格。
+        try {
+          if (evt.text && window.CompanionContext) window.CompanionContext.returnFromExplore(evt.text, evt.parts)
+        } catch {}
       }
     } else if (evt.type === 'error') {
       setStatus('出错了：' + (evt.message || ''))
+    } else if (evt.type === 'need_help') {
+      // 她卡在一个打不开的页面，暂停等对方贴正文
+      showPastePanel(evt)
     }
   }
+
+  let waitingId = ''
+  function showPastePanel(evt) {
+    waitingId = evt.id || currentId
+    setRunning(false)
+    setStatus('在等你帮忙打开一个页面…')
+    const panel = $('explore-paste')
+    if (!panel) return
+    $('explore-paste-target').textContent = evt.target || '（没给具体链接）'
+    $('explore-paste-why').textContent = evt.why || ''
+    $('explore-paste-text').value = ''
+    panel.hidden = false
+    panel.scrollIntoView({ block: 'nearest' })
+  }
+
+  async function resumeExplore(withText) {
+    const id = waitingId || currentId
+    if (!id) return
+    // 不截断：对方可能贴整篇长文。全文交给服务端存成可翻文档，
+    // 她再自己用 read_doc 翻页。这里只做一个极高上限兜底，防止误贴超大文本打爆请求。
+    const text = String(($('explore-paste-text') || {}).value || '').slice(0, 200000)
+    const panel = $('explore-paste')
+    if (panel) panel.hidden = true
+    setRunning(true)
+    setStatus(withText && text.trim() ? '收到正文，接着走…' : '让她自己接着走…')
+    abortCtl = new AbortController()
+    try {
+      const resp = await fetch('/liao/explore/resume', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ id, text: withText ? text : '' }),
+        signal: abortCtl.signal,
+      })
+      if (!resp.ok || !resp.body) throw new Error('HTTP ' + resp.status)
+      const reader = resp.body.getReader()
+      const dec = new TextDecoder()
+      let buf = ''
+      while (true) {
+        const { value, done } = await reader.read()
+        if (done) break
+        buf += dec.decode(value, { stream: true })
+        let cut
+        while ((cut = buf.indexOf('\n\n')) >= 0) {
+          const block = buf.slice(0, cut); buf = buf.slice(cut + 2)
+          for (const line of block.split('\n')) {
+            if (!line.startsWith('data:')) continue
+            let e; try { e = JSON.parse(line.slice(5).trim()) } catch { continue }
+            handleEvent(e)
+          }
+        }
+      }
+    } catch (e) {
+      if (e && e.name !== 'AbortError') setStatus('续跑出错：' + ((e && e.message) || e))
+    } finally {
+      setRunning(false)
+      abortCtl = null
+      waitIdReset()
+      loadHistory()
+    }
+  }
+  function waitIdReset() { waitingId = '' }
 
   function toolLabel(name) {
     const map = {
@@ -258,12 +371,24 @@
     if (st && !st.dataset.bound) { st.dataset.bound = '1'; st.addEventListener('click', stop) }
     const budget = $('explore-budget')
     if (budget && !budget.textContent) budget.textContent = '默认约 30k token / 8 分钟'
+    const send = $('explore-paste-send')
+    if (send && !send.dataset.bound) { send.dataset.bound = '1'; send.addEventListener('click', () => resumeExplore(true)) }
+    const skip = $('explore-paste-skip')
+    if (skip && !skip.dataset.bound) { skip.dataset.bound = '1'; skip.addEventListener('click', () => resumeExplore(false)) }
   }
 
   window.Explore = {
     activate() {
       bind()
       loadHistory()
+    },
+    // 从聊天窗口的卡片直接出发：切到探索页，填入主题，开始走
+    startFromChat(topic) {
+      bind()
+      loadHistory()
+      const dirEl = $('explore-direction')
+      if (dirEl) dirEl.value = topic || ''
+      start()
     },
   }
 })()

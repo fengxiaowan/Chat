@@ -13,7 +13,8 @@ import { createHash } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import {
   createSession, readSession, readJournal, listSessions, readQuestions,
-  runExplore, reportFromJournal, recoverInterrupted, DEFAULT_BUDGET, saveSession,
+  runExplore, reportFromJournal, recoverInterrupted, DEFAULT_BUDGET, saveSession, readTrips,
+  recordPageRequest,
 } from './explore.js'
 import { TOOLS as EXPLORE_TOOLS, savePastedDoc } from './explore-tools.js'
 
@@ -1243,7 +1244,7 @@ function splitLong(s, limit = 52) {
   return parts.length ? parts : [s]
 }
 
-class Splitter {
+export class Splitter {
   constructor(soft = 24, hard = 38) {
     this.buf = ''
     this.soft = soft
@@ -1269,37 +1270,57 @@ class Splitter {
       let emit = false
       let cutAt = this.buf.length
       // 当前 buffer 末尾是否还处在一对未闭合引号之内
-      const inQuote = insideQuote(this.buf, this.buf.length)
-      if (inQuote) {
-        // 引号还没闭合：不因标点/换行断句，只做「硬上限兜底」，防止超长引号无限膨胀
-        if (this.buf.length >= this.hard) {
+      // 特殊行保护：以「探索：」或「请贴…」开头的整行（常含很长、没有标点的网址），
+      // 不按标点/长度切，只在换行时整体发出——否则 URL 会被劈成两半，前端就认不出这张卡。
+      const trimmedHead = this.buf.replace(/^\s+/, '')
+      const pasteLine = /^请贴/.test(trimmedHead)
+      const exploreLine = /^探索\s*[:：]/.test(trimmedHead)
+      const specialLine = pasteLine || exploreLine
+      if (specialLine) {
+        if (ch === '\n') {
+          // 「请贴」行里模型常把长网址折成两行（如 ...07123-\n4 | 说明）。
+          // 在还没出现「|」分隔符之前，把换行当成网址折行：吞掉换行、继续攒，别在这里断。
+          if (pasteLine && !/[|｜]/.test(this.buf)) {
+            this.buf = this.buf.slice(0, -1)
+            continue
+          }
+          emit = true; cutAt = this.buf.length
+        } else if (this.buf.length >= 1600) { emit = true; cutAt = this.buf.length } // 超长兜底，防死循环
+      } else {
+        // 当前 buffer 末尾是否还处在一对未闭合引号之内
+        const inQuote = insideQuote(this.buf, this.buf.length)
+        if (inQuote) {
+          // 引号还没闭合：不因标点/换行断句，只做「硬上限兜底」，防止超长引号无限膨胀
+          if (this.buf.length >= this.hard) {
+            emit = true
+            cutAt = this.buf.length
+          }
+        } else if (HARD.has(ch)) {
           emit = true
-          cutAt = this.buf.length
+        } else if (this.buf.length >= this.soft && SOFT.has(ch)) {
+          emit = true
+        } else if (this.buf.length >= this.hard) {
+          // 到硬上限：回退到最近的软断点，别把句子从中间硬切碎
+          const idx = Math.max(
+            this.buf.lastIndexOf('，'),
+            this.buf.lastIndexOf(','),
+            this.buf.lastIndexOf('；'),
+            this.buf.lastIndexOf(';'),
+            this.buf.lastIndexOf('、'),
+            this.buf.lastIndexOf('：'),
+          )
+          emit = true
+          if (idx >= this.soft * 0.6) cutAt = idx + 1
         }
-      } else if (HARD.has(ch)) {
-        emit = true
-      } else if (this.buf.length >= this.soft && SOFT.has(ch)) {
-        emit = true
-      } else if (this.buf.length >= this.hard) {
-        // 到硬上限：回退到最近的软断点，别把句子从中间硬切碎
-        const idx = Math.max(
-          this.buf.lastIndexOf('，'),
-          this.buf.lastIndexOf(','),
-          this.buf.lastIndexOf('；'),
-          this.buf.lastIndexOf(';'),
-          this.buf.lastIndexOf('、'),
-          this.buf.lastIndexOf('：'),
-        )
-        emit = true
-        if (idx >= this.soft * 0.6) cutAt = idx + 1
       }
       if (emit) {
         // 切点若落在成对引号内部，往前回退，别把引号劈成两半
-        cutAt = backOffQuote(this.buf, cutAt, Math.floor(this.soft * 0.6))
+        if (!specialLine) cutAt = backOffQuote(this.buf, cutAt, Math.floor(this.soft * 0.6))
         const piece = this.buf.slice(0, cutAt)
         this.buf = this.buf.slice(cutAt)
         const b = cleanBubble(piece)
-        if (b) out.push(...splitLong(b))
+        // 特殊行整体发出，不二次 splitLong（否则长网址又会在逗号处被切开）
+        if (b) { if (specialLine) out.push(b); else out.push(...splitLong(b)) }
       }
     }
     return out
@@ -1308,7 +1329,10 @@ class Splitter {
     this.pendingEllipsis = false
     const b = cleanBubble(this.buf)
     this.buf = ''
-    return b ? splitLong(b) : []
+    if (!b) return []
+    // 特殊行（探索/请贴）整行原样返回，绝不 splitLong——否则长网址会在 52 字处被硬切。
+    if (/^(?:探索\s*[:：]|请贴)/.test(b)) return [b]
+    return splitLong(b)
   }
 }
 
@@ -1345,6 +1369,22 @@ function memoryBlock(notes) {
   return lines.length ? lines.join('\n') : '（还什么都没记住，正常聊就行）'
 }
 
+// 把最近的探索记录压成一段，注入聊天，让她「记得自己出门看过啥」。
+function exploreTripsBrief(limit = 6) {
+  let trips = []
+  try { trips = readTrips() || [] } catch { return '' }
+  if (!Array.isArray(trips) || !trips.length) return ''
+  const recent = trips.slice(-limit)
+  const lines = []
+  for (const t of recent) {
+    const when = String(t.startedAt || '').slice(5, 10)
+    const topic = String(t.topic || t.title || '自由探索').slice(0, 40)
+    const card = String(t.card || '').replace(/\s+/g, ' ').slice(0, 70)
+    lines.push('· ' + when + ' 出门看「' + topic + '」' + (card ? '，回来讲：' + card : ''))
+  }
+  return '【你之前出门探索过的事（是你自己的经历，聊到相关话题时能自然接着讲，别每次从零重来）】\n' + lines.join('\n')
+}
+
 function buildSystem(notes, recallText, backText, factsText, history, opts = {}) {
   const base = promptText().replace('{memory}', memoryBlock(notes))
   let out = base + `\n\n现在是 ${formatNow()}（北京时间）。这是系统提供的准确时间，可信。\n时间只是背景信息，不要根据时间（尤其深夜/凌晨）主动去问对方困不困、要不要睡、怎么还不睡。除非对方自己先提困或睡，你才顺着说。`
@@ -1376,6 +1416,19 @@ function buildSystem(notes, recallText, backText, factsText, history, opts = {})
 （冒号后面只写一个问题，一句话讲清，别写"了解一下某某"这种空话。一行就够，别写第二行。）
 写下这行只是「提议」，对方点了确认你才真的出门。不要每轮都提，没有真的想看的就正常聊天。
 对方如果自己说"你去看看吧"，你也可以写这一行。`
+  // 打不开的网页：让对方帮你打开、把正文贴进来。用固定标记，前端会变成一张可操作的卡。
+  out += `\n\n【有的网页你自己打不开，可以请对方帮你打开】
+你不是万能的，很多网站会把你挡在外面（要登录、反爬、付费墙、只剩壳子）。真遇到这种情况，
+与其干瞪眼或者凭记忆瞎猜，不如请对方帮你打开、把他看到的正文贴给你。单独用一行、原样这样写：
+请贴：网址 | 一句话说明
+（网址必须完整、http 开头，放第一个竖线「|」前面；后面说清你为什么想看它。这一行必须独立成行，从「请贴」开始。）
+对方会给你一张卡：他点开网址、把正文贴回来，你就能真正读到它。能自己 fetch 到的就别请人贴，别偷懒。`
+  // 让她记得自己出门看过啥：把最近的探索记录带进聊天，这样聊到相关话题时能接着上次说，
+  // 不用每次从零摸起，也不会重复讲同一件事。
+  try {
+    const trips = exploreTripsBrief(6)
+    if (trips) out += '\n\n' + trips
+  } catch {}
   return out
 }
 
@@ -1642,6 +1695,39 @@ async function factsPost(req, res) {
     return sendJson(res, 200, { ok: true, facts: next })
   }
   return sendJson(res, 400, { error: 'bad action' })
+}
+
+// POST /page-request —— 聊天里她请求「帮忙打开某个网页」，对方把正文贴回来。
+// 把贴来的正文存成可翻文档（和探索贴正文同一套），并记一小段探索经历，方便她以后接着用。
+async function pageRequestPost(req, res) {
+  let body
+  try {
+    body = await readJson(req)
+  } catch {
+    return sendJson(res, 400, { error: 'bad json' })
+  }
+  const url = String(body && body.url || '').trim().slice(0, 500)
+  const note = String(body && body.note || '').trim().slice(0, 200)
+  const text = String(body && body.text || '').trim()
+  try {
+    if (text) {
+      const doc = savePastedDoc(text, url || note || 'pasted')
+      // 记一小段经历：以后她聊到相关话题，能想起「上次让人帮忙看过这个站」
+      if (url) recordPageRequest({ url, note })
+      return sendJson(res, 200, {
+        ok: true,
+        docId: doc && doc.docId,
+        chars: doc && doc.chars,
+        pages: doc && doc.pages,
+      })
+    }
+    // 没贴正文（只是点开看了/关掉了）：不存文档，但要记一下「她曾请求过这个站」，
+    // 避免反复请求同一个打不开的站。
+    if (url) recordPageRequest({ url, note })
+    return sendJson(res, 200, { ok: true })
+  } catch (e) {
+    return sendJson(res, 500, { error: String((e && e.message) || e).slice(0, 160) })
+  }
 }
 
 // ---------- 状态层：把「做了 / 没做」收拾成一小块 ----------
@@ -2844,7 +2930,7 @@ export function apply(ctx) {
       handler: (req, res) => handlePost(ctx, 'explore-report', req, res),
     }),
   )
-  for (const name of ['chat', 'notes', 'save', 'model', 'mem-edit', 'episode-edit', 'archive-edit', 'game-move', 'game-over', 'memo', 'memo-write', 'drawing', 'draw-ai', 'chat-bg', 'album', 'xq-say', 'xq-over', 'facts', 'walkmap']) {
+  for (const name of ['chat', 'notes', 'save', 'model', 'mem-edit', 'episode-edit', 'archive-edit', 'game-move', 'game-over', 'memo', 'memo-write', 'drawing', 'draw-ai', 'chat-bg', 'album', 'xq-say', 'xq-over', 'facts', 'walkmap', 'page-request']) {
     disposers.push(
       ctx.webServer.register({
         kind: 'exact',
@@ -2878,6 +2964,7 @@ async function handlePost(ctx, name, req, res) {
   if (name === 'xq-say') return xqSay(ctx, req, res)
   if (name === 'xq-over') return xqOver(ctx, req, res)
   if (name === 'facts') return factsPost(req, res)
+  if (name === 'page-request') return pageRequestPost(req, res)
   if (name === 'notes') return notes(ctx, req, res)
   if (name === 'save') return save(ctx, req, res)
   if (name === 'model') return setModel(ctx, req, res)

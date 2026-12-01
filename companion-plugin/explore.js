@@ -299,7 +299,15 @@ function stepSystemPrompt(toolsDesc) {
     '  要么真的用 read_doc 翻到你要的论证/结论，要么用 find_in_doc 定位到关键段，要么老实说「只读到开头」。',
     '  别把摘要当成全文、也别把第一页当成结尾——那是最容易骗自己的地方。',
     '· 要打开网页时，优先选「百科、科普、正经文章」这类纯文字站；',
-    '  视频站（优酷/抖音/B站）、文库、问答（知乎需登录）常常打不开或只有壳子。',
+    '  视频站（优酷/抖音）、文库、问答（知乎需登录）常常打不开或只有壳子。',
+    '· B 站是个例外：它的网页是壳子，但有专门的工具能真读到内容——',
+    '  想看 B 站有没有相关视频，用 search_bilibili({"query":"关键词"})；',
+    '  想了解某个 B 站视频、看观众评论和弹幕，用 open_bilibili({"url":"https://www.bilibili.com/video/BV..."})。',
+    '  注意它能读到的量是有限的：评论给热度前十几条，弹幕只能拿到约一千条（不管视频有几万弹幕）——',
+    '  这是平台的限制，不是你没读。想知道"观众到底在聊什么"，挑弹幕只有几十上百条的冷门视频反而更接近全景；',
+    '  大热视频就只能看到热的那一小撮，别把它当成全部，也别假装读了全景。',
+    '  不要拿 search_web 或 fetch_page 去啃 B 站网页，那只会拿到导航栏。',
+    '· 小红书不行：它不登录直接跳登录页，正文也不在网页里。想读小红书只能请对方打开、贴正文给你。',
     '· 如果某个方向连着两次都只搜到视频/文库/打不开的页面，说明这条路走不通，',
     '  换一个更具体的角度，或者直接 done——别在同一条死路上耗。',
     '· 词太泛（比如只有两个字）会搜出一堆无关的东西。先在 thought 里把它收窄，',
@@ -689,13 +697,18 @@ export async function runExplore(meta, opts) {
       }
 
       const fullResult = String(resultText || '')
+      // 结果超长时别无声截断——那样她会以为「就读到这儿」。显式标注，让她知道还有更多。
+      const RESULT_CAP = 4500
+      const cappedResult = fullResult.length > RESULT_CAP
+        ? fullResult.slice(0, RESULT_CAP) + '\n\n〔注意：这次结果太长，后面还有约 ' + (fullResult.length - RESULT_CAP) + ' 字没显示。你不是读完了，只是显示被截断了。〕'
+        : fullResult
       const stepEntry = {
         seq, at: new Date().toISOString(),
         thought: String(parsed.thought || '').slice(0, 300),
         tool: toolName || null,
         args: parsed.args || {},
         // recent 里给足正文（下一步要真读进去）；落盘日志另截断，见下面的 logStep。
-        result: fullResult.slice(0, 4500),
+        result: cappedResult,
         meta: metaInfo,
         costTokens: estimateTokens(fullResult),
       }
@@ -840,7 +853,15 @@ function recordTrip(meta) {
       const q = s.args && s.args.query
       if (q) queries.push(String(q).slice(0, 80))
       const u = s.args && s.args.url
-      if (u && s.tool === 'fetch_page') docs.push(String(u).slice(0, 160))
+      // fetch_page 打开的、以及通过「请贴」让对方帮忙打开的网址，都记进 docs——
+      // 这样下次她再想读这些站，能先看看是不是对方已经帮忙看过了。
+      if (u && (s.tool === 'fetch_page' || s.tool === 'request_page')) docs.push(String(u).slice(0, 300))
+      if (s.tool === 'request_page' && s.args && s.args.note) {
+        found.push('（请对方打开了：' + String(s.args.note).slice(0, 60) + '）')
+      }
+      // 探索里用 need_help 请对方帮忙的，日志 thought 里带着网址：'（想请对方帮忙打开：<url>）'
+      const mh = String(s.thought || '').match(/想请对方帮忙打开[:：]\s*(\S+)/)
+      if (mh && mh[1]) docs.push(mh[1].slice(0, 300))
       // 每条记录里最值钱的那句「看到：」留作要点（去掉失败/壳子）
       const r = String(s.result || '')
       if (r && !/打不开|HTTP 40|HTTP 5|抓不到|不是正文|什么都没搜到|没有搜出/.test(r)) {
@@ -864,6 +885,35 @@ function recordTrip(meta) {
     all.push(trip)
     // 只留最近 60 趟，文件不会无限膨胀
     writeJson(TRIPS_URL, all.slice(-60))
+  } catch {}
+}
+
+// 「请对方帮忙打开页面」这类请求也当作一小段探索经历记进 trips——
+// 这样她以后聊到相关话题，能想起「上次让人帮忙看过这个站」，不会反复请求同一件事。
+export function recordPageRequest({ url, note }) {
+  try {
+    const u = String(url || '').slice(0, 500)
+    if (!u) return
+    const n = String(note || '').slice(0, 120)
+    const all = (Array.isArray(readJson(TRIPS_URL, [])) ? readJson(TRIPS_URL, []) : [])
+    // 同一个网址最近请求过就合并更新，别堆一串重复条目
+    const dupIdx = all.findIndex((t) => t && String(t.title || '') === '请对方贴正文' && Array.isArray(t.docs) && t.docs[0] === u)
+    const id = dupIdx >= 0 ? all[dupIdx].id : ('req-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6))
+    const trip = {
+      id,
+      title: '请对方贴正文',
+      topic: n || ('想看：' + u),
+      startedAt: new Date().toISOString(),
+      endedAt: new Date().toISOString(),
+      card: '请对方帮忙打开 ' + u + (n ? '（' + n + '）' : ''),
+      openQuestion: '',
+      queries: [],
+      docs: [u],
+      found: n ? [n] : [],
+    }
+    const next = all.filter((t) => t && t.id !== id)
+    next.push(trip)
+    writeJson(TRIPS_URL, next.slice(-60))
   } catch {}
 }
 

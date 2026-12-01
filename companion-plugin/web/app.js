@@ -2377,6 +2377,10 @@
     if (meta && meta.exploreProposal) {
       return buildExploreProposal({ role, content: text, ts, meta })
     }
+    // 「帮忙打开网页、贴正文给我」的请求卡
+    if (meta && meta.pageRequest) {
+      return buildPageRequestCard({ role, content: text, ts, meta })
+    }
     const row = document.createElement('div');
     row.className = 'row' + (role === 'user' ? ' mine' : '') + (role === 'err' ? ' err' : '');
     if (ts) row.dataset.ts = String(ts);
@@ -2445,10 +2449,31 @@
       }
     } else {
       if (text) {
-        const t = document.createElement('div');
-        t.className = 'bubble-text';
-        t.textContent = text;
-        b.appendChild(t);
+        // 贴过来的大段正文：气泡上先显示前几行，可展开，不然几千字会把聊天撑爆
+        if (meta && meta.pasted && text.length > 320) {
+          const preview = text.slice(0, 240).replace(/\s+$/, '')
+          const t = document.createElement('div');
+          t.className = 'bubble-text';
+          t.textContent = preview + '…';
+          const more = document.createElement('button');
+          more.type = 'button';
+          more.className = 'paste-expand';
+          more.textContent = '展开全文（' + text.length + ' 字）';
+          let expanded = false;
+          more.addEventListener('click', (e) => {
+            e.stopPropagation();
+            expanded = !expanded;
+            t.textContent = expanded ? text : preview + '…';
+            more.textContent = expanded ? '收起' : '展开全文（' + text.length + ' 字）';
+          });
+          b.appendChild(t);
+          b.appendChild(more);
+        } else {
+          const t = document.createElement('div');
+          t.className = 'bubble-text';
+          t.textContent = text;
+          b.appendChild(t);
+        }
       }
     }
     // 删除模式下不挂朗读，避免点一下既勾选又朗读
@@ -2576,6 +2601,167 @@
     row.appendChild(card)
     return row
   }
+  // 她打不开某个网页、想请你帮她打开并贴正文时，在聊天里放一张卡。
+  // 点「贴过来了」把正文发到后端存成可翻文档，然后带着这段正文继续一轮对话。
+  // 卡片进 S.history（meta.pageRequest），刷新/换设备都能还原。
+  function queuePageRequest(url, note) {
+    const ts = Date.now()
+    const msg = {
+      role: 'assistant',
+      content: '（想请你帮我打开：' + (url || '') + (note ? ' ' + note : '') + '）',
+      ts,
+      meta: { pageRequest: { url: url || '', note: note || '', state: 'pending', at: ts } },
+    }
+    S.history.push(msg)
+    const row = buildPageRequestCard(msg)
+    if (row) { list.appendChild(row); scrollBottom() }
+    scheduleSave(200)
+    updateUsage()
+  }
+
+  // 按状态画「帮忙打开网页」卡。info = { url, note, state }，state: pending|done|dismissed
+  function buildPageRequestCard(msg) {
+    const info = (msg && msg.meta && msg.meta.pageRequest) || {}
+    const url = info.url || ''
+    const note = info.note || ''
+    const ts = msg && msg.ts
+    const row = document.createElement('div')
+    row.className = 'row page-request-row'
+    if (ts) row.dataset.ts = String(ts)
+    const card = document.createElement('div')
+    card.className = 'page-request'
+    const label = document.createElement('div')
+    label.className = 'page-request-label'
+    const urlEl = document.createElement('div')
+    urlEl.className = 'page-request-url'
+    const noteEl = document.createElement('div')
+    noteEl.className = 'page-request-note'
+    noteEl.textContent = note
+    const body = document.createElement('div')
+
+    const setState = (next) => {
+      info.state = next
+      const i = S.history.findIndex((m) => String(m && m.ts) === String(ts))
+      if (i >= 0) {
+        S.history[i].meta = S.history[i].meta || {}
+        S.history[i].meta.pageRequest = info
+      }
+      scheduleSave(150)
+    }
+
+    const render = () => {
+      const state = info.state || 'pending'
+      body.innerHTML = ''
+      card.classList.remove('done', 'dismissed')
+      if (state === 'pending') {
+        label.textContent = '打不开的地方，可以让我帮你打开'
+        if (url) {
+          const a = document.createElement('a')
+          a.href = url
+          a.target = '_blank'
+          a.rel = 'noopener noreferrer'
+          a.className = 'page-request-link'
+          a.textContent = url
+          urlEl.innerHTML = ''
+          urlEl.appendChild(a)
+        } else {
+          urlEl.textContent = '（没给具体网址）'
+        }
+        urlEl.hidden = false
+        const ta = document.createElement('textarea')
+        ta.className = 'page-request-text'
+        ta.placeholder = '把那页正文贴到这里（两三段就够），我就接着读'
+        const actions = document.createElement('div')
+        actions.className = 'page-request-actions'
+        const sendBtn = document.createElement('button')
+        sendBtn.type = 'button'
+        sendBtn.className = 'page-request-send'
+        sendBtn.textContent = '贴过来了'
+        const skipBtn = document.createElement('button')
+        skipBtn.type = 'button'
+        skipBtn.className = 'page-request-skip'
+        skipBtn.textContent = '先不用'
+        sendBtn.addEventListener('click', () => {
+          const text = String(ta.value || '').trim()
+          if (!text) { ta.focus(); return }
+          submitPagePaste(url, note, text, ts)
+        })
+        skipBtn.addEventListener('click', () => {
+          fetch(BASE + '/page-request', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ url, note }),
+          }).catch(() => {})
+          setState('dismissed')
+          render()
+        })
+        actions.appendChild(sendBtn)
+        actions.appendChild(skipBtn)
+        body.appendChild(ta)
+        body.appendChild(actions)
+      } else if (state === 'done') {
+        label.textContent = '已经贴过来啦，接着读'
+        urlEl.hidden = true
+        card.classList.add('done')
+      } else {
+        label.textContent = '（先没帮你看）'
+        urlEl.hidden = true
+        card.classList.add('dismissed')
+      }
+    }
+    render()
+
+    card.appendChild(label)
+    card.appendChild(urlEl)
+    card.appendChild(noteEl)
+    card.appendChild(body)
+    row.appendChild(card)
+    return row
+  }
+
+  // 把贴来的正文发给后端存成文档，然后把「读这段」作为一条用户消息发出去，
+  // 让她真的接着读（和探索里贴正文同一套体验）。
+  async function submitPagePaste(url, note, text, ts) {
+    let docId = ''
+    try {
+      const r = await fetch(BASE + '/page-request', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url, note, text }),
+      })
+      const d = await r.json()
+      docId = (d && d.docId) || ''
+    } catch {}
+    // 更新卡片状态
+    const i = S.history.findIndex((m) => String(m && m.ts) === String(ts))
+    if (i >= 0) {
+      const info = (S.history[i].meta && S.history[i].meta.pageRequest) || {}
+      info.state = 'done'
+      S.history[i].meta = S.history[i].meta || {}
+      S.history[i].meta.pageRequest = info
+      scheduleSave(200)
+      const old = list.querySelector('.page-request-row[data-ts="' + ts + '"]')
+      if (old) { const nr = buildPageRequestCard(S.history[i]); old.replaceWith(nr) }
+    }
+    // 作为用户消息发给她。关键：聊天没有翻文档工具，模型只能看到消息本身，
+    // 所以必须把正文直接带进这条消息里，她才能真正读到（跟探索里贴正文不同）。
+    // 控制在 9000 字以内，太长就截断并说明，避免把上下文挤爆。
+    const clipped = text.length > 9000 ? text.slice(0, 9000) + '\n……（后面太长先截断了，需要的话我再贴）' : text
+    const bubbleText = '我把你要的那页贴过来了' + (note ? '（' + note + '）' : '') + '，你接着读：\n\n' + clipped
+    const userTs = Date.now()
+    // 历史里存全文（模型读得到）；气泡上只显示简短预览 + 可展开，不然 9000 字会把聊天撑爆
+    S.history.push({ role: 'user', content: bubbleText, ts: userTs, meta: { pasted: true } })
+    const rowEl = makeBubble('user', bubbleText, undefined, { pasted: true }, userTs)
+    if (rowEl) { list.appendChild(rowEl); scrollBottom() }
+    if (!S.title) S.title = titleOf(S.history)
+    scheduleSave(300)
+    updateUsage()
+    T.round = { userTs, startIndex: S.history.length, rejected: [], current: '', active: true, attempt: 0, busy: false, text: bubbleText, images: [] }
+    saveRound()
+    renderRegenBtns()
+    runTurn(bubbleText, false, [])
+  }
+
   // 从聊天卡片发起探索：切到探索页签，让用户能看到进度，再开始
   function runExploreFromChat(topic) {
     const tab = document.querySelector('.mode-tab[data-mode="explore"]')
@@ -2999,6 +3185,8 @@
               // 兼容两种写法：带 ✍ 的，和模型直接写「探索：」的（它常常漏掉符号）。
               // 只在「整行以 探索： 开头」时认，避免正文里偶尔出现这个词就误判。
               const exploreMatch = String(evt.text).match(/^\s*(?:✍\s*)?探索[:：]\s*([^\n]+)$/m);
+              // 检测她打不开网页、请你帮忙打开：【请贴：网址 | 说明】→ 一张贴正文的卡
+              const pasteMatch = String(evt.text).match(/^\s*(?:✍\s*)?请贴[:：]\s*(\S+?)(?:\s*[|｜]\s*(.*))?$/m);
               if (exploreMatch && exploreMatch[1] && exploreMatch[1].trim()) {
                 const topic = exploreMatch[1].trim();
                 // 去掉标记本身，前面若还有话就照常说
@@ -3008,6 +3196,15 @@
                   if (autoPlay) prefetchTts(rest);
                 }
                 queueExploreCard(topic);
+              } else if (pasteMatch && pasteMatch[1] && pasteMatch[1].trim()) {
+                const url = pasteMatch[1].trim().replace(/[。，,；;]+$/, '');
+                const note = (pasteMatch[2] || '').trim();
+                const rest = String(evt.text).replace(pasteMatch[0], '').trim();
+                if (rest) {
+                  S.queue.push(rest);
+                  if (autoPlay) prefetchTts(rest);
+                }
+                queuePageRequest(url, note);
               } else if (writeMatch && writeMatch[1] && writeMatch[1].trim()) {
                 const written = writeMatch[1].trim();
                 applyMemoWrite(written);

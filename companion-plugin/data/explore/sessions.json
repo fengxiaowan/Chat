@@ -1,5 +1,85 @@
 [
   {
+    "id": "x-ad0ca382-198",
+    "title": "Neuro-sama",
+    "status": "done",
+    "startedAt": "2026-12-01T11:49:33.550Z",
+    "endedAt": "2026-12-01T11:50:31.894Z",
+    "reason": "self-judged",
+    "cost": null,
+    "steps": 8.05
+  },
+  {
+    "id": "x-f0b4095e-85e",
+    "title": "去b站看些轻松有趣的",
+    "status": "done",
+    "startedAt": "2026-12-01T11:06:05.466Z",
+    "endedAt": "2026-12-01T11:06:51.859Z",
+    "reason": "self-judged",
+    "cost": null,
+    "steps": 4.05
+  },
+  {
+    "id": "x-a5d36375-955",
+    "title": "去b站看看有没有什么有意思的",
+    "status": "done",
+    "startedAt": "2026-12-01T10:52:13.605Z",
+    "endedAt": "2026-12-01T10:54:15.212Z",
+    "reason": "budget",
+    "cost": null,
+    "steps": 12
+  },
+  {
+    "id": "x-7b927c77-6f9",
+    "title": "去b站逛逛，看看能不能看到弹幕、评论真实的内容，不过分纠结数字",
+    "status": "done",
+    "startedAt": "2026-12-01T10:48:09.549Z",
+    "endedAt": "2026-12-01T10:48:56.612Z",
+    "reason": "self-judged",
+    "cost": null,
+    "steps": 4.05
+  },
+  {
+    "id": "x-01c06af4-150",
+    "title": "去b站逛逛",
+    "status": "done",
+    "startedAt": "2026-12-01T10:41:47.433Z",
+    "endedAt": "2026-12-01T10:43:53.992Z",
+    "reason": "budget",
+    "cost": null,
+    "steps": 11
+  },
+  {
+    "id": "x-df636eae-cd2",
+    "title": "B站视频页的评论和弹幕现在到底能读到多少",
+    "status": "done",
+    "startedAt": "2026-12-01T10:24:11.939Z",
+    "endedAt": "2026-12-01T10:25:30.012Z",
+    "reason": "parse-fail",
+    "cost": null,
+    "steps": 6
+  },
+  {
+    "id": "x-1064bcdb-b49",
+    "title": "小红书和B站不登录能看见什么，视频页面上我能读到多少文字",
+    "status": "done",
+    "startedAt": "2026-12-01T09:39:33.405Z",
+    "endedAt": "2026-12-01T09:48:51.203Z",
+    "reason": "done",
+    "cost": null,
+    "steps": 10
+  },
+  {
+    "id": "x-5e82594d-6c9",
+    "title": "Barrett 那派情绪建构论的综述原文网址是什么，它靠哪些证据支撑「情绪是现场",
+    "status": "done",
+    "startedAt": "2026-12-01T06:44:35.339Z",
+    "endedAt": "2026-12-01T06:56:34.324Z",
+    "reason": "budget",
+    "cost": null,
+    "steps": 14
+  },
+  {
     "id": "x-624a77d1-a49",
     "title": "情绪可以被量化吗",
     "status": "done",

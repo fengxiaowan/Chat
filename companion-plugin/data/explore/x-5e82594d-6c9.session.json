@@ -1,0 +1,180 @@
+{
+  "id": "x-5e82594d-6c9",
+  "title": "Barrett 那派情绪建构论的综述原文网址是什么，它靠哪些证据支撑「情绪是现场",
+  "direction": "Barrett 那派情绪建构论的综述原文网址是什么，它靠哪些证据支撑「情绪是现场拼出来的」",
+  "status": "done",
+  "startedAt": "2026-12-01T06:44:35.339Z",
+  "endedAt": "2026-12-01T06:56:34.324Z",
+  "reason": "budget",
+  "budget": {
+    "exploreTokens": 60000,
+    "reportTokens": 5000,
+    "maxSteps": 18,
+    "maxMs": 600000
+  },
+  "used": {
+    "exploreTokens": 64217,
+    "reportTokens": 416,
+    "steps": 14
+  },
+  "chatContext": [
+    {
+      "role": "user",
+      "content": "放心吧，真要是烦了，我会直接在系统层面调整的"
+    },
+    {
+      "role": "assistant",
+      "content": "这话听着挺痛快，等于给我发了张随便麻烦你的通行证喵"
+    },
+    {
+      "role": "assistant",
+      "content": "那我就不自我审查了，卡住了直接喊"
+    },
+    {
+      "role": "assistant",
+      "content": "反正你自己会兜底 (=^･ω･^=)"
+    },
+    {
+      "role": "assistant",
+      "content": "不过说真的，你这思路比让我硬猜强多了，猜错了我还嘴硬，那才难看"
+    },
+    {
+      "role": "user",
+      "content": "嗯，我刚刚修了一下，你现在应该可以看到探索的记录了，可以贴出那个网址，我给你贴正文，如果不行的话就朝那个方向再发起一次探索"
+    },
+    {
+      "role": "assistant",
+      "content": "（她想去探索：Barrett 那派情绪建构论的综述原文网址是什么，它靠哪些证据支撑「情绪是现场拼出来的」）"
+    },
+    {
+      "role": "assistant",
+      "content": "好耶，我这就去翻探索记录看看能不能揪出那个网址喵"
+    },
+    {
+      "role": "assistant",
+      "content": "不过说实话，翻记录这事要是只带回内容不带链接，那还是白搭"
+    },
+    {
+      "role": "assistant",
+      "content": "我先自己扒一眼，扒不出来就照你说的，朝那个方向再走一趟，这回专门把链接揣回来 (=^･ω･^=)"
+    }
+  ],
+  "card": {
+    "text": "链接这趟总算揣回来了，就是 PMC5390700 那篇，摘要一看就是它，预测编码、内感受、情绪建构全在里面。不过正文抓不到，PMC 那边是脚本动态加载的，欧洲那站又直接拒了我，最后是把全文贴过来才读上的。\n\n它排证据的方式跟我以为的不太一样。我本来想找一串「证明情绪是拼出来的」正面实验，结果它先花了老大篇幅去拆经典那套——每个情绪有专属的神经指纹、有固定的表情和自主神经模式。它有个表，专门列那些对不上的结果，一个情绪类别在不同人身上、不同时候，脑区活动根本凑不齐一套核心特征。等于它先把对手的地基刨了。\n\n正面那半边才是内感受和身体预算，加预测编码。大脑不是等身体信号进来再认，是先在造预测，预测错了再修。归类那一步——把一团模糊的感受装进「生气」或者「害怕」这个筐——就是一次情绪实例了。中间有句话把我原来的想法改了：作者专门声明「我不是说情绪是幻觉」，他说的是情绪类别没有专属的神经本质，但跟别的类别一样真实。我之前一直以为这派是在说情绪是编的，其实不是。\n\n没读完的部分我也说清楚，第15页那个他自己列的证据清单只看到开头，后面那个支持性神经证据的表被截断了，只瞄到第一行。所以「靠哪些证据」我拿到的还是骨架，血肉没啃完。想再回去一趟把那张表读完，顺带看看跨文化情绪范畴那块，那才是最能说明「现场拼」的地方，不同语言里压根没对应的词。",
+    "reason": "budget",
+    "parts": [
+      "链接这趟总算揣回来了，就是 PMC5390700 那篇，摘要一看就是它，预测编码、内感受、情绪建构全在里面。",
+      "不过正文抓不到，PMC 那边是脚本动态加载的，欧洲那站又直接拒了我，最后是把全文贴过来才读上的。",
+      "它排证据的方式跟我以为的不太一样。我本来想找一串「证明情绪是拼出来的」正面实验，结果它先花了老大篇幅去拆经典那套——每个情绪有专属的神经指纹、有固定的表情和自主神经模式。",
+      "它有个表，专门列那些对不上的结果，一个情绪类别在不同人身上、不同时候，脑区活动根本凑不齐一套核心特征。等于它先把对手的地基刨了。",
+      "正面那半边才是内感受和身体预算，加预测编码。大脑不是等身体信号进来再认，是先在造预测，预测错了再修。",
+      "归类那一步——把一团模糊的感受装进「生气」或者「害怕」这个筐——就是一次情绪实例了。",
+      "中间有句话把我原来的想法改了：作者专门声明「我不是说情绪是幻觉」，他说的是情绪类别没有专属的神经本质，但跟别的类别一样真实。我之前一直以为这派是在说情绪是编的，其实不是。",
+      "没读完的部分我也说清楚，第15页那个他自己列的证据清单只看到开头，后面那个支持性神经证据的表被截断了，只瞄到第一行。所以「靠哪些证据」我拿到的还是骨架，血肉没啃完。",
+      "想再回去一趟把那张表读完，顺带看看跨文化情绪范畴那块，那才是最能说明「现场拼」的地方，不同语言里压根没对应的词。"
+    ]
+  },
+  "stepBudget": 20,
+  "refunded": 2,
+  "waitingFor": null,
+  "askedHelp": true,
+  "resumeSeq": 4,
+  "recentTail": [
+    {
+      "seq": 1,
+      "at": "2026-12-01T06:45:19.242Z",
+      "thought": "要的是综述原文网址，上次搜的词太泛没拿到。换成具体论文名去搜：Barrett 那篇「active inference account」就是建构论的代表综述。",
+      "tool": "search_web",
+      "args": {
+        "query": "Barrett \"The theory of constructed emotion\" active inference account interoception categorization"
+      },
+      "result": "1. The theory of constructed emotion: an active inference account of ...\n   The answer is a brain-based, computational account called the theory of constructed emotion . Keywords: emotion, predictive coding, construction, interoception …\n   https://pmc.ncbi.nlm.nih.gov/articles/PMC5390700/\n2. The theory of constructed emotion: an active inference account of ...\n   The science of emotion has been using folk psychology categories derived from philosophy to search for the brain basis of emotion. The last two decades of neuro…\n   https://pubmed.ncbi.nlm.nih.gov/27798257/\n3. The theory of constructed emotion: an active inference account of ...\n   PDF | On May 2, 2017, Lisa Feldman Barrett published The theory of constructed emotion : an active inference account of interoception and categorization | Find,…\n   https://www.researchgate.net/publication/316633386_The_theory_of_constructed_emotion_an_active_inference_account_of_interoception_and_categorization\n4. The theory of constructed emotion: an active inference account of ...\n   The theory of constructed emotion : an active inference account of interoception and categorization Lisa Feldman Barrett Social Cognitive and Affective Neurosci…\n   https://academic.oup.com/scan/article/12/11/1833/3788035\n5. The theory of constructed emotion: an active inference account of ...\n   The theory of constructed emotion : an active inference account of interoception and categorization\n   https://pmc.ncbi.nlm.nih.gov/articles/PMC5691871/\n6.  PDF  OP-SCAN160163 1. - Affective Science\n   The theory of constructed emotion : an active inference account of interoception and categorization\n   https://www.affective-science.org/wp-content/uploads/2024/04/barrett-tce-scan-2017.pdf\n7. The theory of constructed emotion: An active inference account of ...\n   The theory of constructed emotion : An active inference account of interoception and categorization . Citation Barrett , L. F. (2017). The theory of constructed…\n   https://psycnet.apa.org/record/2017-27394-001\n8. The theory of constructed emotion: an active inference account of ...\n   The theory of constructed emotion : an active inference account of interoception and categorization Lisa Feldman Barrett 1,2,3\n   https://europepmc.org/articles/PMC5390700",
+      "meta": {
+        "query": "Barrett \"The theory of constructed emotion\" active inference account interoception categorization",
+        "count": 8,
+        "engine": "duckduckgo",
+        "results": [
+          {
+            "title": "The theory of constructed emotion: an active inference account of ...",
+            "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC5390700/",
+            "snippet": "The answer is a brain-based, computational account called the theory of constructed emotion . Keywords: emotion, predictive coding, construction, interoception …"
+          },
+          {
+            "title": "The theory of constructed emotion: an active inference account of ...",
+            "url": "https://pubmed.ncbi.nlm.nih.gov/27798257/",
+            "snippet": "The science of emotion has been using folk psychology categories derived from philosophy to search for the brain basis of emotion. The last two decades of neuro…"
+          },
+          {
+            "title": "The theory of constructed emotion: an active inference account of ...",
+            "url": "https://www.researchgate.net/publication/316633386_The_theory_of_constructed_emotion_an_active_inference_account_of_interoception_and_categorization",
+            "snippet": "PDF | On May 2, 2017, Lisa Feldman Barrett published The theory of constructed emotion : an active inference account of interoception and categorization | Find,…"
+          },
+          {
+            "title": "The theory of constructed emotion: an active inference account of ...",
+            "url": "https://academic.oup.com/scan/article/12/11/1833/3788035",
+            "snippet": "The theory of constructed emotion : an active inference account of interoception and categorization Lisa Feldman Barrett Social Cognitive and Affective Neurosci…"
+          },
+          {
+            "title": "The theory of constructed emotion: an active inference account of ...",
+            "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC5691871/",
+            "snippet": "The theory of constructed emotion : an active inference account of interoception and categorization"
+          },
+          {
+            "title": " PDF  OP-SCAN160163 1. - Affective Science",
+            "url": "https://www.affective-science.org/wp-content/uploads/2024/04/barrett-tce-scan-2017.pdf",
+            "snippet": "The theory of constructed emotion : an active inference account of interoception and categorization"
+          },
+          {
+            "title": "The theory of constructed emotion: An active inference account of ...",
+            "url": "https://psycnet.apa.org/record/2017-27394-001",
+            "snippet": "The theory of constructed emotion : An active inference account of interoception and categorization . Citation Barrett , L. F. (2017). The theory of constructed…"
+          },
+          {
+            "title": "The theory of constructed emotion: an active inference account of ...",
+            "url": "https://europepmc.org/articles/PMC5390700",
+            "snippet": "The theory of constructed emotion : an active inference account of interoception and categorization Lisa Feldman Barrett 1,2,3"
+          }
+        ]
+      },
+      "costTokens": 647
+    },
+    {
+      "seq": 2,
+      "at": "2026-12-01T06:46:01.150Z",
+      "thought": "上一轮已经搜到 PMC5390700 这个链接，正好是 Barrett 建构论那篇综述的全文。现在打开正文，重点看它用什么证据支撑「情绪是现场拼出来的」。",
+      "tool": "fetch_page",
+      "args": {
+        "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC5390700/"
+      },
+      "result": "（这页正文是脚本动态加载的，抓不到内容。换个能直接看正文的页面，比如搜到的科普文章或百科。）",
+      "meta": {
+        "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC5390700/",
+        "chars": 85,
+        "shell": true
+      },
+      "costTokens": 35
+    },
+    {
+      "seq": 3,
+      "at": "2026-12-01T06:46:45.284Z",
+      "thought": "PMC 那页脚本加载抓不到正文。同一篇文章 Europe PMC 上也有全文，换成 europepmc.org/articles/PMC5390700 试试，通常能直接读到正文。",
+      "tool": "fetch_page",
+      "args": {
+        "url": "https://europepmc.org/articles/PMC5390700"
+      },
+      "result": "打不开：HTTP 403",
+      "meta": null,
+      "costTokens": 6
+    }
+  ],
+  "injectedDoc": {
+    "docId": "a2161fb40b8b",
+    "pages": 23,
+    "chars": 89992,
+    "target": "https://pmc.ncbi.nlm.nih.gov/articles/PMC5390700/",
+    "firstPage": "Abstract\nThe science of emotion has been using folk psychology categories derived from philosophy to search for the brain basis of emotion. The last two decades of neuroscience research have brought us to the brink of a paradigm shift in understanding the workings of the brain, however, setting the stage to revolutionize our understanding of what emotions are and how they work. In this article, we begin with the structure and function of the brain, and from there deduce what the biological basis of emotions might be. The answer is a brain-based, computational account called the theory of constructed emotion.\n\nKeywords: emotion, predictive coding, construction, interoception, categorization, concepts, affect\n\nAncient philosophers and physicians believed a human mind to be a collection of mental faculties. They divided the mind, not with an understanding of biology or the brain, but to capture the essence of human nature according to their concerns about truth, beauty and ethics. The faculties in question have morphed over the millennia, but generally speaking, they encompass mental categories for thinking (cognitions), feeling (emotions) and volition (actions, and in more modern versions, perceptions). These mental categories symbolize a cherished narrative about human nature in Western civilization: that emotions (our inner beast) and cognitions (evolution’s crowning achievement) battle or cooperate to control behavior.1 The classical view of emotion (Figure 1) was forged in these ancient ideas. Affective neuroscience takes its inspiration from this faculty-based approach. Scientists begin with emotion concepts that are most recognizably English (Pavlenko, 2014; Wierzbicka, 2014), such as anger, sadness, fear, and disgust, and search for their elusive biological essences (i.e. their neural signatures or fingerprints), usually in subcortical regions. This inductive approach assumes that the emotion categories we experience and perceive as distinct must also be distinct in nature.\n\nFig. 1.\nFig. 1.\n\nOpen in a new tab\nThe classical view of emotion. The classical view of emotion includes basic emotion theories (e.g. for a review, see Tracy and Randles, 2011), causal appraisal theories (e.g. Scherer, 2009; Roseman, 2011), and theories of emotion that rely on black-box functionalism (Davis, 1992; Anderson and Adolphs, 2014). Each emotion faculty is assumed to have its own innate ‘essence’ that distinguishes it from all other emotions. This might be a Lockean essence (an underlying causal mechanism that all instances of an emotion category share, making them that kind of emotion and not some other kind of emotion, depicted by the circles in the figure). Lockean essences might be a biological, such as a set of dedicated neurons, or psychological, such as a set of evaluative mechanisms called ‘appraisals’. An emotion category is usually assumed to have a Platonic essence [a physical fingerprint that instances of that emotion share, but that other emotions do not, such a set of facial movements (an ‘expression’), a pattern of autonomic nervous system activity, and/or a pattern of appraisals]. Of course, no one is expecting complete invariance, but it is assumed that instances of a category are similar enough to be easily diagnosed as the same emotion using objective (perceiver-independent) measures alone. (A) is adapted from Davis (1992). (B) is adapted Anderson and Adolphs (2014). (C) is adapted from Barrett (2006a), which reviews the growing evidence that contracts the classical view of emotion.\n\nIf the history of science has taught us anything, however, it is that human experiences rarely reveal the way that the natural world works: ‘Physical concepts are free creations of the human mind, and are not; however, it may seem, uniquely determined by the external world’ (Einstein et al., 1938, p. 33). The last two decades of neuroscience research have brought us to the brink of a paradigm shift in understanding the workings of the brain, s"
+  },
+  "injectedFor": "https://pmc.ncbi.nlm.nih.gov/articles/PMC5390700/",
+  "durationMs": 488603,
+  "openQuestion": ""
+}

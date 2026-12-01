@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os'
 import { join as joinPath } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createHash } from 'node:crypto'
+import { inflateRawSync, inflateSync, gunzipSync } from 'node:zlib'
 
 // ---------- 文档库 ----------
 // fetch_page 不再一次性截断长文，而是把全文存进文档库，返回第一块 + 文档 id。
@@ -183,6 +184,248 @@ function extractMainText(html) {
 }
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+
+// ---------- B 站 ----------
+// 网页本身是前端渲染的壳子，但开放 API 免登录就能拿到真实的标题/简介/评论/弹幕。
+// 这是「打不开」的假象——换个入口就能真读到内容。
+const BILI_HEADERS = {
+  'user-agent': UA,
+  'referer': 'https://www.bilibili.com/',
+  'accept-language': 'zh-CN,zh;q=0.9',
+}
+
+// B 站搜索接口对「裸请求」很敏感，会回 412。先访问一次主页拿到 cookie（含 buvid 等），
+// 再带着它和完整浏览器头去搜，就稳定了。cookie 只在本进程内缓存，不落盘、不涉及你的账号。
+let biliCookie = ''
+let biliCookieAt = 0
+async function ensureBiliCookie() {
+  if (biliCookie && Date.now() - biliCookieAt < 30 * 60 * 1000) return biliCookie
+  try {
+    const r = await fetch('https://www.bilibili.com/', {
+      headers: { 'user-agent': UA, 'accept-language': 'zh-CN,zh;q=0.9' },
+      signal: AbortSignal.timeout(12000),
+    })
+    const raw = r.headers.getSetCookie ? r.headers.getSetCookie() : []
+    if (raw && raw.length) {
+      biliCookie = raw.map((c) => String(c).split(';')[0]).join('; ')
+      biliCookieAt = Date.now()
+    }
+  } catch {}
+  return biliCookie
+}
+
+async function biliFetch(url, signal) {
+  const cookie = await ensureBiliCookie()
+  const r = await fetch(url, {
+    signal,
+    headers: {
+      ...BILI_HEADERS,
+      'accept': 'application/json, text/plain, */*',
+      ...(cookie ? { cookie } : {}),
+      ...(/search/.test(url) ? { 'origin': 'https://search.bilibili.com', 'referer': 'https://search.bilibili.com/' } : {}),
+    },
+  })
+  if (!r.ok) throw new Error('HTTP ' + r.status)
+  const j = await r.json()
+  if (j && typeof j.code === 'number' && j.code !== 0) {
+    throw new Error('bilibili code ' + j.code + '：' + (j.message || ''))
+  }
+  return j
+}
+
+// 从「网址 / BV号 / av号」里解析出视频 id
+function parseBiliId(input) {
+  const s = String(input || '').trim()
+  const bv = s.match(/BV[0-9A-Za-z]{10}/)
+  if (bv) return { bvid: bv[0] }
+  const av = s.match(/(?:^|[^\w])av(\d+)/i)
+  if (av) return { aid: Number(av[1]) }
+  return null
+}
+
+function fmtNum(n) {
+  const v = Number(n) || 0
+  if (v >= 100000000) return (v / 100000000).toFixed(1) + '亿'
+  if (v >= 10000) return (v / 10000).toFixed(1) + '万'
+  return String(v)
+}
+
+function fmtDuration(sec) {
+  const s = Number(sec) || 0
+  const h = Math.floor(s / 3600)
+  const m = Math.floor((s % 3600) / 60)
+  const ss = s % 60
+  const pad2 = (x) => String(x).padStart(2, '0')
+  return h ? `${h}:${pad2(m)}:${pad2(ss)}` : `${m}:${pad2(ss)}`
+}
+
+// 关键词搜 B 站视频（免登录可用）
+export async function searchBilibili(args) {
+  const q = String((args && args.query) || '').trim().slice(0, 60)
+  if (!q) return { text: '（搜索词为空）' }
+  const sort = String((args && args.sort) || 'totalrank')
+  const ctl = new AbortController()
+  const timer = setTimeout(() => ctl.abort(), 12000)
+  try {
+    const j = await biliFetch(
+      'https://api.bilibili.com/x/web-interface/search/type?search_type=video&keyword=' +
+        encodeURIComponent(q) + '&page=1&order=' + encodeURIComponent(sort),
+      ctl.signal,
+    )
+    const list = (j.data && Array.isArray(j.data.result)) ? j.data.result : []
+    if (!list.length) return { text: 'B 站没搜到「' + q + '」相关的视频。', meta: { query: q, count: 0 } }
+    const lines = list.slice(0, 8).map((v, n) => {
+      const title = stripTags(String(v.title || '')).replace(/\s+/g, ' ')
+      const up = v.author || ''
+      // 搜索结果字段和视频详情不同：时长常在 duration 字符串里（"12:34"），BV 号可能缺失
+      const bvid = v.bvid || String(v.arcurl || '').match(/BV[0-9A-Za-z]{10}/)?.[0] || ''
+      const dur = typeof v.duration === 'string' ? v.duration : fmtDuration(v.duration)
+      const head = `${n + 1}. ${title}`
+      const info = `   UP：${up} · 播放 ${fmtNum(v.play)} · 弹幕 ${fmtNum(v.video_review)}` + (dur && dur !== '0:00' ? ' · ' + dur : '')
+      const link = bvid ? `\n   BV号：${bvid}\n   https://www.bilibili.com/video/${bvid}` : ''
+      return head + '\n' + info + link
+    })
+    return {
+      text: 'B 站搜「' + q + '」：\n' + lines.join('\n\n'),
+      meta: { query: q, count: list.length, engine: 'bilibili' },
+    }
+  } catch (e) {
+    return { text: 'B 站搜索失败：' + ((e && e.message) || e) }
+  } finally { clearTimeout(timer) }
+}
+
+// 打开一个 B 站视频：标题、简介、分区、UP、数据、高赞评论、弹幕采样
+export async function openBilibiliVideo(args) {
+  const id = parseBiliId(args && (args.url || args.id || args.bvid || args.aid))
+  if (!id) return { text: '这不是有效的 B 站视频链接或 BV 号。' }
+  const wantComments = Number((args && args.comments) || 10)
+  const ctl = new AbortController()
+  const timer = setTimeout(() => ctl.abort(), 20000)
+  try {
+    const qs = id.bvid ? ('bvid=' + id.bvid) : ('aid=' + id.aid)
+    const v = await biliFetch('https://api.bilibili.com/x/web-interface/view?' + qs, ctl.signal)
+    const d = v.data || {}
+    const stat = d.stat || {}
+    const parts = []
+    parts.push('《' + String(d.title || '') + '》')
+    const metaBits = []
+    if (d.owner && d.owner.name) metaBits.push('UP：' + d.owner.name)
+    if (d.tname) metaBits.push('分区：' + d.tname)
+    metaBits.push('时长 ' + fmtDuration(d.duration))
+    if (stat.view != null) metaBits.push('播放 ' + fmtNum(stat.view))
+    if (stat.danmaku != null) metaBits.push('弹幕 ' + fmtNum(stat.danmaku))
+    if (stat.reply != null) metaBits.push('评论 ' + fmtNum(stat.reply))
+    if (stat.like != null) metaBits.push('点赞 ' + fmtNum(stat.like))
+    if (d.pubdate) metaBits.push('发布于 ' + new Date(d.pubdate * 1000).toISOString().slice(0, 10))
+    parts.push(metaBits.join(' · '))
+    const desc = String(d.desc || '').trim()
+    if (desc && desc !== '-') parts.push('', '【简介】', truncate(desc, 1500))
+    // 分P列表（多P视频只看标题，方便她挑）
+    if (Array.isArray(d.pages) && d.pages.length > 1) {
+      parts.push('', '【分P】共 ' + d.pages.length + ' P：')
+      for (const p of d.pages.slice(0, 12)) parts.push('  P' + p.page + ' ' + String(p.part || '').slice(0, 50) + '（' + fmtDuration(p.duration) + '）')
+      if (d.pages.length > 12) parts.push('  …还有 ' + (d.pages.length - 12) + ' P')
+    }
+    // 热门评论：用 reply/main 接口（老 reply 接口对未登录会降级到只回 3 条），一次能拿近 20 条。
+    if (wantComments > 0 && d.aid) {
+      try {
+        // 注意：评论接口要「不带 cookie」。带着未登录的 cookie 反而会被降级成只回 3 条。
+        const cr = await fetch(
+          'https://api.bilibili.com/x/v2/reply/main?type=1&oid=' + d.aid + '&mode=3&ps=20&pn=1',
+          { signal: ctl.signal, headers: BILI_HEADERS },
+        )
+        const rc = await cr.json()
+        let reps = (rc.data && Array.isArray(rc.data.replies)) ? rc.data.replies.slice() : []
+        const total0 = (rc.data.cursor && rc.data.cursor.all_count) || (rc.data.page && rc.data.page.count) || 0
+        // 评论很少时接口会固定只回 3 条（连 6 条的视频也只给 3 条）。补一次「最新」排序，
+        // 把剩下的捞出来合并，尽量在小视频里给全。
+        if (reps.length && reps.length < Math.min(10, total0 || 10)) {
+          try {
+            const cr2 = await fetch(
+              'https://api.bilibili.com/x/v2/reply?type=1&oid=' + d.aid + '&sort=1&ps=20&pn=1',
+              { signal: ctl.signal, headers: BILI_HEADERS },
+            )
+            const rc2 = await cr2.json()
+            const more = (rc2.data && Array.isArray(rc2.data.replies)) ? rc2.data.replies : []
+            const seen = new Set(reps.map((x) => String(x.rpid)))
+            for (const m of more) if (!seen.has(String(m.rpid))) { reps.push(m); seen.add(String(m.rpid)) }
+          } catch {}
+        }
+        if (reps.length) {
+          const total = (rc.data.cursor && rc.data.cursor.all_count) || (rc.data.page && rc.data.page.count)
+          const note = total
+            ? '（共 ' + fmtNum(total) + ' 条，未登录最多只能读到前 ' + reps.length + ' 条，读到的不是全部）'
+            : ''
+          parts.push('', '【评论' + note + '】')
+          for (const r of reps.slice(0, Math.max(6, wantComments))) {
+            const who = (r.member && r.member.uname) || '匿名'
+            const txt = String((r.content && r.content.message) || '').replace(/\s+/g, ' ').trim()
+            if (!txt) continue
+            parts.push('· ' + who + '（赞 ' + fmtNum(r.like) + (r.rcount ? '，' + fmtNum(r.rcount) + ' 条回复' : '') + '）：' + truncate(txt, 300))
+          }
+        }
+      } catch {}
+    }
+    // 弹幕采样：真实观众即时反应。注意要用 cid（不是 aid）——新视频用 aid 会 404。
+    const cid = d.cid || (Array.isArray(d.pages) && d.pages[0] && d.pages[0].cid)
+    if (cid) {
+      try {
+        const dm = await fetch('https://api.bilibili.com/x/v1/dm/list.so?oid=' + cid, {
+          signal: ctl.signal, headers: BILI_HEADERS,
+        })
+        const ct = String(dm.headers.get('content-type') || '')
+        const buf = Buffer.from(await dm.arrayBuffer())
+        let xml = ''
+        const head = buf.subarray(0, 16).toString('utf8').trimStart()
+        if (head.startsWith('<?xml') || /<i>|<\/i>/.test(head) || (/xml|text/i.test(ct) && head.startsWith('<'))) {
+          xml = buf.toString('utf8')
+        } else {
+          for (const fn of [inflateRawSync, inflateSync, gunzipSync]) {
+            try { xml = fn(buf).toString('utf8'); if (xml && xml.includes('<d')) break } catch {}
+          }
+        }
+        const allTexts = [...xml.matchAll(/<d [^>]*>([\s\S]*?)<\/d>/g)].map((m) => decodeEntities(m[1].trim())).filter(Boolean)
+        // 去重：弹幕里刷屏的同一句话很多，只留不重复的，不然采样全是「这下听懂了」
+        const seenDm = new Set()
+        const texts = allTexts.filter((t) => { const k = t.replace(/\s+/g, ''); if (seenDm.has(k)) return false; seenDm.add(k); return true })
+        if (texts.length >= 3) {
+          // 均匀采样，别只取开头
+          const pick = []
+          const step = Math.max(1, Math.floor(texts.length / 15))
+          for (let i = 0; i < texts.length && pick.length < 15; i += step) pick.push(texts[i])
+          // 重要的诚实：接口对每段视频最多只给约 1200 条弹幕，跟视频实际弹幕总量无关。
+          // 51 条那种小视频基本就是全部；8.4 万条那种只看到千分之一。
+          const realTotal = stat.danmaku
+          const dmNote = realTotal && realTotal > allTexts.length
+            ? '（视频共 ' + fmtNum(realTotal) + ' 条弹幕，未登录只能取到约 ' + allTexts.length + ' 条，下面是其中去重后的 ' + texts.length + ' 种，不是全部）'
+            : '（共 ' + allTexts.length + ' 条，去重后 ' + texts.length + ' 种）'
+          parts.push('', '【弹幕采样' + dmNote + '】')
+          parts.push(pick.map((t) => '「' + truncate(t, 60) + '」').join(' '))
+        }
+      } catch {}
+    }
+    // 总长度上限：超长内容（比如长篇合集）先截到 9000 字，并明确标"还有更多"，
+    // 免得一次吐出上万字把输出截断得莫名其妙。
+    let full = parts.join('\n')
+    if (full.length > 9000) {
+      full = full.slice(0, 9000) + '\n\n〔内容较长，先看到这里，后面还有约 ' + (parts.join('\n').length - 9000) + ' 字。这只是前一部分，不是你读完了。〕'
+    }
+    // 内容较长就存成可翻文档，保持和其他长文一致的体验
+    if (full.length > 6000) {
+      const docId = saveDoc('https://www.bilibili.com/video/' + (d.bvid || ('av' + d.aid)), full)
+      const pages = Math.ceil(full.length / DOC_CHUNK)
+      return {
+        text: '⚠️ B 站视频资料较长（共约 ' + full.length + ' 字、' + pages + ' 页），当前是第 1 页。' +
+          '继续读：read_doc({"id":"' + docId + '","page":2})；搜词：find_in_doc({"id":"' + docId + '","query":"关键词"})\n' +
+          '———————— 第 1/' + pages + ' 页 ————————\n' + full.slice(0, DOC_CHUNK),
+        meta: { url: 'https://www.bilibili.com/video/' + d.bvid, docId, pages, page: 1, doc: true, bilibili: true },
+      }
+    }
+    return { text: full, meta: { url: 'https://www.bilibili.com/video/' + d.bvid, bilibili: true } }
+  } catch (e) {
+    return { text: '打开 B 站视频失败：' + ((e && e.message) || e) }
+  } finally { clearTimeout(timer) }
+}
 
 // 从查询里取几个「实词」，用来判断搜索结果是否真的相关。
 // 搜索引擎经常返回和查询毫无关系的热榜/广告，必须自己再筛一道。
@@ -388,6 +631,11 @@ export async function searchWeb(args) {
 export async function fetchPage(args) {
   const raw = String((args && args.url) || '').trim()
   if (!/^https?:\/\//i.test(raw)) return { text: '（链接不合法，只支持 http/https）' }
+
+  // B 站网页本身是前端壳子，直接抓只能拿到导航。识别出来走开放 API，能真读到内容。
+  if (/(?:^|\.)bilibili\.com$/.test(new URL(raw).hostname) || /b23\.tv$/i.test(new URL(raw).hostname)) {
+    return openBilibiliVideo({ url: raw })
+  }
 
   // 维基百科正文页对无头请求经常 429。改走官方 API 取纯文本，稳定得多。
   const wiki = raw.match(/^https?:\/\/([a-z]+)\.wikipedia\.org\/wiki\/(.+)$/i)
@@ -680,6 +928,14 @@ export const TOOLS = {
   search_threads: {
     run: (args, deps) => searchThreadsTool(args, deps),
     desc: 'search_threads({"query":"关键词"}) —— 按关键词翻你和对方过去聊过的原话，能翻到具体说过什么。',
+  },
+  search_bilibili: {
+    run: (args) => searchBilibili(args),
+    desc: 'search_bilibili({"query":"关键词"}) —— 在 B 站搜视频，返回标题、UP、播放量、BV 号。想逛 B 站、看视频内容就用这个（不要用 search_web 搜 B 站，也打不开网页）。',
+  },
+  open_bilibili: {
+    run: (args) => openBilibiliVideo(args),
+    desc: 'open_bilibili({"url":"https://www.bilibili.com/video/BV..."}) —— 打开一个 B 站视频，读它的简介、数据、热门评论、弹幕。想了解某个视频/看观众聊什么就用这个，别用 fetch_page（打不开）。',
   },
 }
 

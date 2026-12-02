@@ -695,20 +695,38 @@
     if (moreMenu) moreMenu.hidden = true
     if (moreBtn) moreBtn.classList.remove('open')
   }
+  // 菜单是 position:fixed（脱离 .mode-tabs 的 overflow 裁剪），所以每次打开都要
+  // 按「⋯」按钮的实际位置算坐标：右边缘对齐按钮，向下展开 6px。
+  function positionMoreMenu() {
+    if (!moreMenu || !moreBtn) return
+    const r = moreBtn.getBoundingClientRect()
+    const menuW = moreMenu.offsetWidth || 132
+    const vw = window.innerWidth || document.documentElement.clientWidth
+    let left = r.right - menuW      // 默认右对齐
+    if (left < 6) left = 6          // 别超出左边界
+    if (left + menuW > vw - 6) left = Math.max(6, vw - 6 - menuW)
+    moreMenu.style.left = Math.round(left) + 'px'
+    moreMenu.style.top = Math.round(r.bottom + 6) + 'px'
+  }
   function toggleMore(e) {
     if (e) e.stopPropagation()
     if (!moreMenu) return
     const open = moreMenu.hidden
     moreMenu.hidden = !open
     if (moreBtn) moreBtn.classList.toggle('open', open)
+    if (open) positionMoreMenu()
   }
   if (moreBtn) moreBtn.addEventListener('click', toggleMore)
+  // 横竖屏切换 / 窗口尺寸变化时，菜单还开着就重新定位，免得飘走
+  window.addEventListener('resize', () => { if (moreMenu && !moreMenu.hidden) positionMoreMenu() })
   // 点别处关掉菜单
   document.addEventListener('click', (e) => {
     if (!moreMenu || moreMenu.hidden) return
     if (moreMenu.contains(e.target) || e.target === moreBtn) return
     closeMore()
   })
+  // 滚动时菜单（fixed 定位）不会跟着页面走，直接收起，免得看着飘在半空
+  window.addEventListener('scroll', () => { if (moreMenu && !moreMenu.hidden) closeMore() }, true)
 
   // 统一的激活逻辑：主 tab 与收纳项共用
   function activateMode(mode, sourceEl) {

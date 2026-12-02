@@ -76,7 +76,10 @@ body.has-chat-bg .companion-layout {
 .mode-more-btn { font-size: 15px; letter-spacing: 1px; padding: 3px 11px; }
 .mode-more-btn.open { background: #fff; border-color: #e2e2e2; }
 .mode-more-menu {
-  position: absolute; top: calc(100% + 6px); left: 0; z-index: 20;
+  /* 用 fixed：手机端 .mode-tabs 为了横滑设了 overflow-x:auto，
+     浏览器会连带把它当成 overflow-y:auto，绝对定位在里面的下拉菜单会被裁掉。
+     fixed 相对视口定位，不受任何祖先 overflow 影响。具体位置由 JS 按「⋯」按钮算。 */
+  position: fixed; top: 0; left: 0; z-index: 2000;
   display: flex; flex-direction: column; gap: 2px;
   min-width: 132px; padding: 6px;
   background: #fff; border: 1px solid #e2e2e2; border-radius: 10px;
@@ -1286,7 +1289,7 @@ footer {
     font-size: 13px !important;
     white-space: nowrap !important;
   }
-  .mode-more-menu { left: auto; right: 0; }
+  /* 菜单定位由 JS 按「⋯」按钮实时计算（fixed 定位），这里不再写死 left/right */
 
   /* 移动端画板模式：画板内部紧凑化，画布尽量大 */
   .companion-layout:has(.draw-shell:not([hidden])) .draw-shell {

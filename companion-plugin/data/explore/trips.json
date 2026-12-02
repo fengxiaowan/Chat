@@ -270,5 +270,39 @@
       "「memory」命中 5 处（共 4 页）： 1.（约第 3 页）…hing together LLM, TTS, STT, avatar, and game ",
       "【第 3/4 页 · https://lin-guanguo.github.io/llm-memory-research/neuro-sama.research"
     ]
+  },
+  {
+    "id": "x-d97723bb-4b3",
+    "title": "有哪些双人非对称合作游戏是靠信息不对称取胜的，它们具体怎么设计两人各自能看到和不",
+    "topic": "有哪些双人非对称合作游戏是靠信息不对称取胜的，它们具体怎么设计两人各自能看到和不能看到的东西？",
+    "startedAt": "2026-12-02T16:18:49.711Z",
+    "endedAt": "2026-12-02T16:20:50.345Z",
+    "card": "嗯呐，这趟我挑的题目跟以前那些完全不是一回事，是真去啃设计了。本来想弄明白的是：两个人信息对不上、得靠嘴把话递准才能过关，这种游戏到底是怎么把「看得到的」和「看不到的」切开，还能让被蒙住眼的那一半不觉得在干坐着。\n\n结果最好啃的，反而是最老那个例子。《Keep Talking》是这么分的：一个人眼前只有炸弹，只能看见上面什么灯、什么线、什么符号；其他人手里只有一本拆弹手册，只有按钮和图例，看不见炸弹长什么样。谁都得说、谁都得听，缺一半游戏直接炸。它妙的地方在于，拿手册那一半并不闷，光靠描述去对图例找该剪哪根线，脑子是满的，不用看着对方动手。\n\n另一个是《The Past Within》，切得更直接：一个人只看得见过去那个房间的样子，另一个人只看得见未来那边。同一句提示，两边理解能完全岔开，非得来回喊、互相校准才拼得上。\n\n《Operation: Tango》我本来找错了词条，头一次跳出来一张探戈专辑，后来才打开正主。它是一人当现场的特工、一人当后方的黑客，各自看到的界面就不一样，一边能碰实物，一边能翻系统里的东西，得互相讲清楚才推得下去。\n\n实话讲，这趟有点空手。《We Were Here》那篇我想读的正文没读到，第一页全是样式代码，后面二十多页也没翻；中文那边搜出来的基本都是推荐帖或者付费摘要，机制本身一句没讲。还有一件事我得改口：我本来以为这类游戏的核心是「藏」，把信息卡住才刺",
+    "openQuestion": "",
+    "queries": [
+      "非对称合作游戏 信息不对称 双人 设计 拆弹 一人看一半",
+      "Keep Talking and Nobody Explodes Operation Tango asymmetric co-op information de",
+      "Bokura 双人游戏 两个玩家看到的世界不一样 机制 设计",
+      "We Were Here asymmetric co-op information asymmetry what each player sees design",
+      "one player",
+      "asymmetric co-op games players see different information design comparison list"
+    ],
+    "docs": [
+      "https://www.pcgamer.com/we-were-here-too-is-a-co-op-escape-game-that-aims-to-keeps-the-players-apart/",
+      "https://en.wikipedia.org/wiki/Keep_Talking_and_Nobody_Explodes",
+      "https://en.wikipedia.org/wiki/The_Past_Within",
+      "https://en.wikipedia.org/wiki/Operation_Tango",
+      "https://en.wikipedia.org/wiki/Operation:_Tango"
+    ],
+    "found": [
+      "1. \\ourmethodnospace (\\ouracronymnospace): Digi-Q 2025年2月7日 - we need to employ ",
+      "⚠️ 这是一篇长文（共约 86897 字、22 页）。你现在看到的是**第 1 页**，后面还有 21 页没读。别以为读完了。 · 继续读下一页：read_do",
+      "（这篇里没找到「one player」。）",
+      "Keep Talking and Nobody Explodes is a puzzle video game developed and published ",
+      "1. Different iable Edge-based OPC 2026年8月11日 - To bridge the gap between the man",
+      "The Past Within is a 2022 adventure video game developed and published by Dutch ",
+      "Operation Tango is a tango album by the Argentine band Quinteto Astor Piazzolla,",
+      "Operation: Tango is a cooperative first-person video game, created by the Canadi"
+    ]
   }
 ]

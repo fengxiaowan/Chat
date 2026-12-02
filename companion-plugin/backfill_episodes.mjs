@@ -1,6 +1,11 @@
 import { readFileSync, writeFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import * as THREAD_STORE from './thread-store.js'
 
-const THREAD = new URL('data/threads/t-mwfmxywh-0cii.json', import.meta.url)
+// 聊天记录现在分片存（data/threads/<id>/seg-*.jsonl）；用存储层统一读取，
+// 这样迁移前（旧单文件）、迁移后（分片）都能跑。
+const THREADS_DIR = fileURLToPath(new URL('data/threads/', import.meta.url))
+const THREAD_ID = 't-mwfmxywh-0cii'
 const EPISODES = new URL('data/memory/episodes.json', import.meta.url)
 const standaloneDir = new URL('../companion-standalone/', import.meta.url)
 
@@ -65,7 +70,7 @@ function mergeUnique(existing, incoming) {
   return out
 }
 
-const thread = JSON.parse(readFileSync(THREAD, 'utf8'))
+const thread = THREAD_STORE.readThreadFull(THREADS_DIR, THREAD_ID)
 const msgs = (thread.messages || []).filter((m) => m && typeof m.content === 'string' && (m.role === 'user' || m.role === 'assistant'))
 const hitIdx = []
 msgs.forEach((m, i) => { if (THEME_WORDS.some((w) => (m.content || '').includes(w))) hitIdx.push(i) })

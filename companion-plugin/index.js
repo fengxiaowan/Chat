@@ -17,6 +17,7 @@ import {
   recordPageRequest,
 } from './explore.js'
 import { TOOLS as EXPLORE_TOOLS, savePastedDoc } from './explore-tools.js'
+import * as THREAD_STORE from './thread-store.js'
 
 export const inject = ['webServer', 'llm', 'agentDefaultModel']
 
@@ -27,6 +28,7 @@ const BASE = '/liao'
 
 const DATA_URL = new URL('./data/', import.meta.url)
 const THREADS_URL = new URL('./threads/', DATA_URL)
+const THREADS_DIR = fileURLToPath(THREADS_URL)
 const CURRENT_URL = new URL('current.json', DATA_URL)
 const MEMORY_URL = new URL('./memory/', DATA_URL)
 const EPISODES_URL = new URL('episodes.json', MEMORY_URL)
@@ -104,6 +106,15 @@ function writeTune(patch) {
   const next = { ...cur, ...patch }
   writeFileSync(tmp, JSON.stringify(next, null, 2) + '\n', 'utf8')
   renameSync(tmp, target)
+}
+
+// 单个消息段最多存多少条（到量自动封段、开新段）。
+function threadMaxMessages() {
+  try {
+    const v = Number(tune().segMax)
+    if (Number.isFinite(v) && v >= 500) return Math.floor(v)
+  } catch {}
+  return 4000
 }
 
 function promptText() {
@@ -325,6 +336,17 @@ function writeTrail(points) {
 
 function threadUrl(id) {
   return new URL(`${id}.json`, THREADS_URL)
+}
+
+// 读一个 thread 的完整记录（分片拼接；未迁移的旧单文件自动兜底）。
+function readThread(id) {
+  const sid = safeId(id)
+  if (!sid) return null
+  try {
+    return THREAD_STORE.readThreadFull(THREADS_DIR, sid)
+  } catch {
+    return null
+  }
 }
 
 function readJsonUrl(url, fallback = null) {
@@ -1115,45 +1137,47 @@ function saveThread(body) {
     .map((x) => ({ ts: x && x.ts, content: String((x && x.content) || '') }))
     .filter((x) => x.ts)
   const threadId = safeId(body && body.threadId) || 'thread-' + Date.now()
-  const existing = readJsonUrl(threadUrl(threadId), null)
-  let existingMessages = (existing && Array.isArray(existing.messages)) ? existing.messages : []
-  if (dropped.length) {
-    const keys = new Set(dropped.map((d) => String(d.ts) + '|' + d.content))
-    existingMessages = existingMessages.filter((m) => !keys.has(String(m && m.ts) + '|' + String((m && m.content) || '')))
-  }
-  // 服务器端合并：保留已有 + 追加新消息，后保存的一方不会再覆盖另一方
-  // 但「删过的」必须持久化删除：否则另一台设备（或本地缓存）再一合并就又回来了。
-  // 所以把删除记录存进一个墓碑列表，每次合并前先剔除。
-  const tombstones = Array.isArray(existing && existing.dropped)
-    ? existing.dropped.slice()
-    : []
-  const tombKeys = new Set(tombstones.map((d) => String(d.ts) + '|' + String(d.content || '')))
-  const incomingClean = incoming.filter((m) => !tombKeys.has(String(m && m.ts) + '|' + String((m && m.content) || '')))
-  const merged = mergeByKey(existingMessages, incomingClean)
-  // 空对话不落盘，避免归档里堆一堆 0 条的
-  if (!merged.length) {
+  // 分片存储：新消息只追加进当前段；去重与墓碑在存储层完成（语义与旧版一致）。
+  // 注意：这里不再把整份历史读出来重写，因此不会因文件大而越来越慢/越容易写坏。
+  const hasIncoming = incoming.length > 0
+  const hasMetaPatch = !!(body && body.title) || (body && body.notes) || (body && body.createdAt) || dropped.length > 0
+  // 空对话且没有任何有效内容：不落盘，避免归档里堆 0 条的
+  if (!hasIncoming && !hasMetaPatch) {
+    const existing = readThread(threadId)
     return {
       threadId,
-      title: String((body && body.title) || (existing && existing.title) || '').slice(0, 40) || '未命名',
-      notes: cleanNotes(body && body.notes),
+      title: String((existing && existing.title) || '').slice(0, 40) || '未命名',
+      notes: cleanNotes(existing && existing.notes),
       messages: [],
-      createdAt: String((body && body.createdAt) || (existing && existing.createdAt) || new Date().toISOString()),
+      createdAt: String((existing && existing.createdAt) || new Date().toISOString()),
       updatedAt: new Date().toISOString(),
     }
   }
-  const thread = {
+  THREAD_STORE.appendMessages(
+    THREADS_DIR,
     threadId,
-    title: String((body && body.title) || (existing && existing.title) || '').slice(0, 40) || '未命名',
+    incoming,
+    {
+      title: body && body.title,
+      notes: cleanNotes(body && body.notes),
+      createdAt: body && body.createdAt,
+      // 墓碑清单：被删掉的消息，永远不许再合并回来。只留最近 200 条。
+      dropped,
+    },
+    { segMax: threadMaxMessages() },
+  )
+  writeJsonUrl(CURRENT_URL, { threadId })
+  // 只回读最近一小段给调用方；事件卡压缩走增量，绝不在这里拼全量（否则每次保存都卡 ~2 秒）。
+  const recent = THREAD_STORE.readRecentMessages(THREADS_DIR, threadId, 80)
+  return {
+    threadId,
+    title: String((body && body.title) || '').slice(0, 40) || '未命名',
     notes: cleanNotes(body && body.notes),
-    messages: merged,
-    // 墓碑清单：被删掉的消息，永远不许再合并回来。只留最近 200 条。
-    dropped: [...tombstones, ...dropped].slice(-200),
-    createdAt: String((body && body.createdAt) || (existing && existing.createdAt) || new Date().toISOString()),
+    messages: recent,
+    dropped,
+    createdAt: String((body && body.createdAt) || ''),
     updatedAt: new Date().toISOString(),
   }
-  writeJsonUrl(threadUrl(threadId), thread)
-  writeJsonUrl(CURRENT_URL, { threadId })
-  return thread
 }
 
 function loadCurrent() {
@@ -1161,38 +1185,13 @@ function loadCurrent() {
   if (!pointer || !pointer.threadId) return null
   const id = safeId(pointer.threadId)
   if (!id) return null
-  return readJsonUrl(threadUrl(id), null)
+  return readThread(id)
 }
 
 function listThreads() {
   ensureDirs()
-  let names = []
-  try { names = readdirSync(THREADS_URL) } catch { return [] }
-  const byId = new Map()
-  for (const name of names) {
-    if (!name.endsWith('.json')) continue
-    // 只认「<threadId>.json」这种规范文件名，跳过 xxx.backup-*.json、xxx.tmp 等
-    // 备份/临时文件——它们内部也写着同一个 threadId，混进来会让同一段对话在列表里出现两次。
-    if (!/^[A-Za-z0-9_-]+\.json$/.test(name)) continue
-    const url = new URL(name, THREADS_URL)
-    let data = null
-    try { data = JSON.parse(readFileSync(url, 'utf8')) } catch { continue }
-    if (!data || !data.threadId) continue
-    const count = Array.isArray(data.messages) ? data.messages.length : 0
-    if (count === 0) continue
-    const rec = {
-      threadId: data.threadId,
-      title: data.title || '未命名',
-      count,
-      updatedAt: data.updatedAt || '',
-    }
-    // 同一个 threadId 只保留条数最多（最完整）的那份
-    const prev = byId.get(data.threadId)
-    if (!prev || rec.count > prev.count) byId.set(data.threadId, rec)
-  }
-  const out = [...byId.values()]
-  out.sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))
-  return out
+  // 兼容「新分片目录」与「旧单文件」；同 id 只留最完整的一份。
+  return THREAD_STORE.listThreadRecords(THREADS_DIR)
 }
 
 // ---------- 切气泡 ----------
@@ -1592,8 +1591,11 @@ async function digestRecall(ctx, query, recall, backText) {
     return `· [${tag}] ${e.theme}：${e.content}`
   })
   const parts = []
-  if (cards.length) parts.push('相关记忆卡：\n' + cards.join('\n'))
+  // 关键：优先且仅用「真实原文片段」来整理。事件卡召回靠 bigram，常常误召回无关卡
+  // （实测「沉星之序」会召回「宝宝我想你了」等 5 条无关卡），拿它们去编会生成假记忆。
+  // 所以有原文就只用原文；没有原文才退而用记忆卡（且措辞要保守）。
   if (backText) parts.push('相关原文片段：\n' + backText)
+  else if (cards.length) parts.push('相关记忆卡（可能不完全对得上，谨慎）：\n' + cards.join('\n'))
   if (!parts.length) return ''
 
   const sys = `你是一个聊天角色的记忆整理员。下面是从聊天记录里搜出来的碎片，你需要把它们读成一两句连贯的话，变成「自己确实记得」的口气。
@@ -1880,24 +1882,28 @@ function sinkWeeklyToMonthly(mem) {
 
 let episodeBusy = false
 
-async function maybeGenerateEpisodes(ctx, threadId, messages) {
+// messages 用「全局原始下标」口径（不做过滤，防止下标错位）。startIndex = messages[0] 的全局下标。
+// 事件卡压缩时再在每个 40 条的处理单元内剔除游戏心声。
+async function maybeGenerateEpisodes(ctx, threadId, messages, startIndex = 0) {
   if (episodeBusy) return
   const key = threadId || 'default'
+  startIndex = Number(startIndex) || 0
   const mem0 = loadMemory()
-  let cur = mem0.cursor[key] || 0
+  let cur = Math.min(messages.length, Math.max(0, (mem0.cursor[key] || 0) - startIndex))
   if (messages.length - cur < EPISODE_BATCH) return
   episodeBusy = true
   try {
-    // 从上次进度起逐段压缩，直到把现有消息全部压成事件卡（含历史回填）
+    // 从上次进度起逐段压缩
     let chunks = 0
     while (messages.length - cur >= EPISODE_BATCH && chunks < EPISODE_BACKFILL_MAX) {
       const chunk = messages.slice(cur, cur + EPISODE_WINDOW)
       if (!chunk.length) break
+      const real = chunk.filter((m) => !(m && m.meta && m.meta.game))
       const prevEps = loadMemory().episodes
-      const eps = await compressEpisodes(ctx, chunk, prevEps)
+      const eps = real.length ? await compressEpisodes(ctx, real, prevEps) : []
       cur += chunk.length
       const m2 = loadMemory()
-      m2.cursor[key] = cur
+      m2.cursor[key] = startIndex + cur // 存全局原始下标，供下次换算
       if (eps.length) m2.episodes = (m2.episodes || []).concat(eps)
       sinkEpisodesToWeekly(m2)
       sinkWeeklyToMonthly(m2)
@@ -2341,19 +2347,17 @@ function exploreDeps(ctx) {
     readThread: (id) => {
       const sid = safeId(id)
       if (!sid) return null
-      return readJsonUrl(threadUrl(sid), null)
+      return readThread(sid)
     },
     // 关键词翻旧对话原文：借用聊天里那套 searchHistory，让探索能翻到具体原话。
     // 遍历所有存档对话，按词频+词长打分，取最相关的几段。
     searchThreads: (query, hits = 3) => {
       const terms = String(query || '').split(/\s+/).map((s) => s.trim()).filter((s) => s.length >= 2)
       if (!terms.length) return ''
-      let names = []
-      try { names = readdirSync(THREADS_URL) } catch { return '' }
       const chunks = []
-      for (const name of names) {
-        if (!name.endsWith('.json')) continue
-        const data = readJsonUrl(new URL(name, THREADS_URL), null)
+      // 用统一的列表（兼容分片目录与旧单文件），逐个读全量再检索
+      for (const rec of listThreads()) {
+        const data = readThread(rec.threadId)
         if (!data || !Array.isArray(data.messages) || !data.messages.length) continue
         const body = searchHistory(data.messages.slice(-800), terms, { hits: 1, window: 2 })
         if (body) chunks.push({ title: data.title || '未命名', body, ts: data.updatedAt || '' })
@@ -2772,32 +2776,36 @@ async function serveGet(request) {
     return jsonResponse({ questions: readQuestions() })
   }
   if (path === `${BASE}/current`) {
-    const thread = loadCurrent()
-    if (!thread) return jsonResponse({ empty: true })
-    const all = Array.isArray(thread.messages) ? thread.messages : []
+    // 只读元信息，不拼全量；下面按 around / 翻页 / 正常三类，只取需要的那几段。
+    const pointer = readJsonUrl(CURRENT_URL, null)
+    const curId = pointer && safeId(pointer.threadId)
+    const meta = curId ? THREAD_STORE.readThreadMeta(THREADS_DIR, curId) : null
+    if (!meta) return jsonResponse({ empty: true })
+    const total = meta.count || 0
+    const head = { threadId: curId, title: meta.title, notes: meta.notes, dropped: meta.dropped, createdAt: meta.createdAt, updatedAt: meta.updatedAt }
     const aroundParam = url.searchParams.get('around')
     const aroundTs = aroundParam ? Number(aroundParam) : NaN
     if (Number.isFinite(aroundTs) && aroundTs > 0) {
       // 点击引用块定位：按时间戳找到原文，返回它前后一小段，让用户能看到完整上下文
       const pad = Math.max(1, Math.min(parseInt(url.searchParams.get('pad'), 10) || 20, 100))
-      const idx = all.findIndex((m) => m && Number(m.ts) === aroundTs)
-      if (idx < 0) return jsonResponse({ empty: true, total: all.length })
-      const from = Math.max(0, idx - pad)
-      const to = Math.min(all.length, idx + pad + 1)
-      const messages = all.slice(from, to)
-      return jsonResponse({ ...thread, messages, total: all.length, offset: idx, hasMore: true })
+      const hit = THREAD_STORE.readAround(THREADS_DIR, curId, aroundTs, pad)
+      if (!hit) return jsonResponse({ empty: true, total })
+      return jsonResponse({ ...head, messages: hit.messages, total, offset: hit.offset, hasMore: true })
     }
     const limitParam = parseInt(url.searchParams.get('limit'), 10)
     const limit = Number.isFinite(limitParam) ? Math.max(20, Math.min(limitParam, 2000)) : 300
     const beforeParam = url.searchParams.get('before')
     const beforeTs = beforeParam ? Number(beforeParam) : NaN
     // 翻页：只取「比某条更早」的记录；无时间戳的老消息视为最早，始终归入最后一批
-    const windowMsgs = Number.isFinite(beforeTs) && beforeTs > 0
-      ? all.filter((m) => !(m && m.ts) || Number(m.ts) < beforeTs)
-      : all
-    const messages = windowMsgs.slice(-limit)
-    const hasMore = windowMsgs.length > messages.length
-    return jsonResponse({ ...thread, messages, total: all.length, hasMore })
+    if (Number.isFinite(beforeTs) && beforeTs > 0) {
+      const page = THREAD_STORE.readBefore(THREADS_DIR, curId, beforeTs, limit + 1)
+      const hasMore = page.length > limit
+      const messages = hasMore ? page.slice(page.length - limit) : page
+      return jsonResponse({ ...head, messages, total, hasMore })
+    }
+    const messages = THREAD_STORE.readRecentMessages(THREADS_DIR, curId, limit)
+    const hasMore = total > messages.length
+    return jsonResponse({ ...head, messages, total, hasMore })
   }
   if (path === `${BASE}/search-history`) {
     const q = String(url.searchParams.get('q') || '').trim().slice(0, 60)
@@ -2828,7 +2836,7 @@ async function serveGet(request) {
   if (path === `${BASE}/thread`) {
     const id = safeId(url.searchParams.get('id'))
     if (!id) return jsonResponse({ error: 'bad id' }, 400)
-    const thread = readJsonUrl(threadUrl(id), null)
+    const thread = readThread(id)
     return thread ? jsonResponse(thread) : jsonResponse({ error: 'not found' }, 404)
   }
   if (path === `${BASE}/episodes`) {
@@ -2897,6 +2905,12 @@ export function apply(ctx) {
   ensureDirs()
   // 上次没跑完的探索：标成 interrupted，等用户决定要不要生成残稿
   try { recoverInterrupted() } catch {}
+  // 预热去重键集：启动时先建好当前 thread 的 keyset，避免重启后第一条消息卡 2 秒。
+  try {
+    const pointer = readJsonUrl(CURRENT_URL, null)
+    const curId = pointer && safeId(pointer.threadId)
+    if (curId) setTimeout(() => { try { THREAD_STORE.ensureKeys(THREADS_DIR, curId) } catch {} }, 1500)
+  } catch {}
   const disposers = []
   disposers.push(ctx.webServer.register({ kind: 'prefix', path: BASE, resource: serveGet }))
   // 探索要长连接（SSE 推进度），单独注册，不走 handlePost 的统一 JSON 响应
@@ -3017,8 +3031,8 @@ async function memEdit(ctx, req, res) {
     return sendJson(res, 400, { error: 'bad index' })
   }
   try {
-    const thread = readJsonUrl(threadUrl(threadId), null)
-    if (!thread || !Array.isArray(thread.messages)) {
+    const thread = readThread(threadId)
+    if (!thread) {
       return sendJson(res, 404, { error: 'thread not found' })
     }
     const notes = cleanNotes(thread.notes)
@@ -3034,9 +3048,8 @@ async function memEdit(ctx, req, res) {
       list[idx] = text
     }
     notes[field] = list
-    thread.notes = notes
-    thread.updatedAt = new Date().toISOString()
-    writeJsonUrl(threadUrl(threadId), thread)
+    // 只更新元信息（notes），不动消息段；空 incoming 即纯 meta 补丁。
+    THREAD_STORE.appendMessages(THREADS_DIR, threadId, [], { notes })
     return sendJson(res, 200, { ok: true, notes })
   } catch (error) {
     return sendJson(res, 500, { error: String((error && error.message) || error).slice(0, 160) })
@@ -3145,11 +3158,17 @@ async function save(ctx, req, res) {
   }
   try {
     const thread = saveThread(body)
-    // 关键：不能用 normRealMessages（内部 slice(-4000)）——cursor 是全局索引，
-    // 消息超过 4000 条后会被截断，messages.length - cursor 变成负数，事件卡从此停摆。
-    // 这里传完整消息，只过滤掉游戏心声，不截断。
-    const epiMsgs = (thread.messages || []).filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string' && !(m.meta && m.meta.game))
-    maybeGenerateEpisodes(ctx, thread.threadId, epiMsgs)
+    // 事件卡增量压缩：只需从「上次处理的全局位置」到末尾这一小段（平时就几条新消息），
+    // 不再每次拼全量 1.2 万条。只有积压很多时才按需多读一点。
+    // 注意：这里传「原始消息、不过滤」，保证下标与全局 cursor 对齐；游戏心声在压缩单元内再剔除。
+    const memState = loadMemory()
+    const cursor = (memState.cursor && memState.cursor[thread.threadId]) || 0
+    const total = (THREAD_STORE.readThreadMeta(THREADS_DIR, thread.threadId)?.count) || 0
+    const backlog = Math.max(0, total - cursor)
+    const need = Math.min(total || 0, Math.max(EPISODE_BATCH + EPISODE_WINDOW, backlog + EPISODE_WINDOW))
+    const rawRecent = THREAD_STORE.readRecentMessages(THREADS_DIR, thread.threadId, Math.max(need, 0))
+    const baseIndex = Math.max(0, (total || rawRecent.length) - rawRecent.length)
+    maybeGenerateEpisodes(ctx, thread.threadId, rawRecent, baseIndex)
     return sendJson(res, 200, { ok: true, threadId: thread.threadId, updatedAt: thread.updatedAt })
   } catch (error) {
     return sendJson(res, 500, { error: String((error && error.message) || error).slice(0, 200) })
@@ -3235,9 +3254,12 @@ async function chat(ctx, req, res) {
     if (terms.length || thinRecall) {
       // 有明确实体词就直接用它搜；只有残缺卡时，用对方原话里的词去搜
       const searchTerms = terms.length ? terms : extractRecallTerms(lastUser.content)
-      // 关键：前端只发最近几十条，翻旧账必须用服务端全量记录，否则搜不到更早的事
+      // 关键：前端只发最近几十条，翻旧账必须用服务端「全部」记录。
+      // 注意：这里不能再用 normMessages（内部 slice(-4000)），否则最早的那批旧事永远搜不到。
       const stored = loadCurrent()
-      const storedMsgs = stored && Array.isArray(stored.messages) ? normMessages(stored.messages) : []
+      const storedMsgs = stored && Array.isArray(stored.messages)
+        ? stored.messages.filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
+        : []
       const searchPool = storedMsgs.length > full.length ? storedMsgs : full
       // 把当前这条用户消息临时拼到末尾，让 backtrackBlock 的「排除最后一条」逻辑仍然成立
       const poolWithCurrent = searchPool.concat([lastUser])
@@ -3282,7 +3304,10 @@ async function chat(ctx, req, res) {
     let all = normMessages(body && body.messages)
     const quoteTs = quotedMsg && quotedMsg.meta && Number(quotedMsg.meta.quoteTs)
     const stored = loadCurrent()
-    const storedMsgs = stored && Array.isArray(stored.messages) ? normMessages(stored.messages) : []
+    // 全量（不截断），引用定位同样不能被 4000 条卡住
+    const storedMsgs = stored && Array.isArray(stored.messages)
+      ? stored.messages.filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
+      : []
     if (storedMsgs.length > all.length) all = storedMsgs
     const norm = (s) => String(s || '').replace(/\s+/g, '')
     const target = norm(quoteText)
@@ -3369,7 +3394,7 @@ async function chat(ctx, req, res) {
           provider,
           model,
           system: buildSystem(memory, recallStr, backStr, factsStr, history)
-            + (digestText ? '\n\n【你已经想起来的这段记忆，直接用这个口吻说，别再说「记不清」】\n' + digestText : '')
+            + (digestText ? '\n\n【你翻到的一段相关旧事（仅供你自己参考；和对方问的对得上就用，拿不准或对不上就照实说记不清，别硬套）】\n' + digestText : '')
             + (gameBlock(game) ? '\n\n' + gameBlock(game) : '\n\n【关于棋局】如果对方提到下棋、复盘或这局怎么下的，你现在手上没有具体棋局面，直接说记不清或不知道，绝不许自己编造棋盘或结果。')
             + (memoBlock(memo) ? '\n\n' + memoBlock(memo) : '')
             + (quoteContextText ? '\n\n【对方引用了一句你们之前说过的话】\n' + quoteContextText + '\n\n请结合这段话接话，不用再翻更多，找到答案就停。' : '')

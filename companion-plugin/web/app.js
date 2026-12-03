@@ -628,8 +628,8 @@
     const showExplore = mode === 'explore'
     if (mapShell) { mapShell.hidden = !showMap; mapShell.style.display = showMap ? '' : 'none' }
     if (exploreShell) { exploreShell.hidden = !showExplore; exploreShell.style.display = showExplore ? '' : 'none' }
-    const showShelf = mode === 'shelf'
-    if (shelfShell) { shelfShell.hidden = !showShelf; shelfShell.style.display = showShelf ? '' : 'none' }
+    // 书架暂时停用：始终隐藏，避免旧 localStorage 里存着 shelf 时又被打开
+    if (shelfShell) { shelfShell.hidden = true; shelfShell.style.display = 'none' }
     if (avatarShell) avatarShell.hidden = mode !== 'avatar';
     if (gameShell) gameShell.hidden = mode !== 'game' && mode !== 'gomoku';
     if (memoShell) memoShell.hidden = mode !== 'memo';
@@ -665,11 +665,6 @@
     if (mode === 'explore') {
       localStorage.setItem('companion.panelMode.v1', mode);
       try { window.Explore && window.Explore.activate() } catch {}
-      return;
-    }
-    if (mode === 'shelf') {
-      localStorage.setItem('companion.panelMode.v1', mode);
-      loadShelf();
       return;
     }
     const kind = mode === 'gomoku' ? 'gomoku' : 'tictactoe';
@@ -2894,12 +2889,17 @@
     if (!r.ok || !r.unit || !r.book) { $('shelf-desk').hidden = true; return }
     SH.book = r.book
     SH.unit = r.unit
+    if (r.cards) SH.unit.cards = r.cards
     const desk = $('shelf-desk')
     desk.hidden = false
     $('desk-title').textContent = '📖 ' + r.book.name
-    $('desk-progress').textContent = `第 ${r.unit.index + 1}/${r.unit.total} 段 · 本段 ${r.unit.text.length} 字 · ${r.unit.images.length} 张图`
+    const pg = deskPages(r.unit)
+    const p = Math.max(pg.from, Math.min(Number($('desk-page').value) || pg.from, pg.to))
+    SH.page = p
+    $('desk-progress').textContent = `第 ${p}/${pg.total} 页 · 本段 ${r.unit.text.length} 字 · ${r.unit.images.length} 张图`
     const textEl = $('desk-text')
-    textEl.textContent = r.unit.text.slice(0, 1200) + (r.unit.text.length > 1200 ? ' …（这段还有更多，跟她一起读时她会拿到完整的）' : '')
+    const chars = pageChunk(r.unit.text, pg, p)
+    textEl.textContent = chars.text || '（这一页是图）'
     const imgs = $('desk-images')
     imgs.innerHTML = ''
     r.unit.images.slice(0, 6).forEach((u) => {
@@ -2908,18 +2908,63 @@
       im.loading = 'lazy'
       imgs.appendChild(im)
     })
+    $('desk-page').max = pg.total
+    $('desk-page').value = p
+    $('desk-pages').textContent = `/ ${pg.total}`
+    renderDeskCards(r.book)
+  }
+
+  // 真实页：优先用 Word/PDF 给的页数；没给就按字数估。
+  function deskPages(unit) {
+    const total = Number((SH.book && SH.book.pages) || 0)
+    if (total > 0) return { from: unit.index >= 0 ? (unit.pageStart || 0) + 1 : 1, to: (unit.pageEnd || 0) + 1, total }
+    return { from: 1, to: 1, total: Math.max(1, unit.total || 1) }
+  }
+
+  // 把一段正文按真实的「页组」等分成单页文字（近似，但页码与原文一致）
+  function pageChunk(text, pg, page) {
+    const span = Math.max(1, pg.to - pg.from + 1)
+    const per = Math.ceil(String(text).length / span)
+    const off = Math.max(0, (page - pg.from) * per)
+    return { text: String(text).slice(off, off + per) }
+  }
+
+  function renderDeskCards(book) {
+    const box = $('desk-cards')
+    if (!box) return
+    box.innerHTML = ''
+    const cards = (SH.unit && SH.unit.cards) || []
+    if (!cards.length) return
+    const head = document.createElement('div')
+    head.className = 'desk-cards-head'
+    head.textContent = '她读过的（自动留下）'
+    box.appendChild(head)
+    for (const c of cards.slice().reverse()) {
+      const item = document.createElement('div')
+      item.className = 'desk-card'
+      const t = document.createElement('div')
+      t.className = 'desk-card-title'
+      t.textContent = `第${c.pageStart + 1}-${c.pageEnd + 1}页 · ${c.theme || ''}`
+      const b = document.createElement('div')
+      b.className = 'desk-card-body'
+      b.textContent = c.content || ''
+      item.appendChild(t); item.appendChild(b)
+      box.appendChild(item)
+    }
   }
 
   function readCurrentWithHer() {
     if (!SH.unit) return
-    // 切回聊天，发一句“一起读”，服务端会用书桌当前单元注入
-    const tab = document.querySelector('.mode-tab[data-mode="gomoku"]')
-    if (tab) tab.click()
-    setTimeout(() => {
-      input.value = '这一段我们一起读，你先说说你最有感觉的地方'
-      autosize()
-      input.focus()
-    }, 120)
+    // 不切页签、不塞固定话术：只把这一段放进「引用」，你可以接着打自己的想法。
+    const pg = deskPages(SH.unit)
+    const p = SH.page || pg.from
+    const quote = `《${SH.book.name}》第 ${p} 页（书桌精读）`
+    input.value = input.value || ''
+    pendingQuote = { text: quote, ts: '', shelf: { bookId: SH.book.id, page: p } }
+    renderQuotePreview()
+    // 把书桌面板收起来，回到聊天输入位置
+    const panel = $('panel'); if (panel) panel.classList.remove('open')
+    if (input) input.focus()
   }
 
   async function deskNext() {
@@ -2929,12 +2974,17 @@
     await loadShelf()
   }
 
-  async function deskNote() {
-    if (!SH.book) return
-    const text = prompt('记一条你/她读书时的想法（会留在书上，下次接着读还能顺着想起）：')
-    if (!text || !text.trim()) return
-    await shelfApi('note', { id: SH.book.id, text: text.trim() })
-    shelfStatus('记下了')
+  // 翻到某页：只改展示，不推进进度；读下一段时再前进。
+  function deskGoto(page) {
+    if (!SH.unit) return
+    const pg = deskPages(SH.unit)
+    const p = Math.max(pg.from, Math.min(Number(page) || pg.from, pg.to))
+    SH.page = p
+    const chars = pageChunk(SH.unit.text, pg, p)
+    const textEl = $('desk-text')
+    if (textEl) textEl.textContent = chars.text || '（这一页是图）'
+    if ($('desk-page')) $('desk-page').value = p
+    if ($('desk-progress')) $('desk-progress').textContent = `第 ${p}/${pg.total} 页 · 本段 ${SH.unit.text.length} 字 · ${SH.unit.images.length} 张图`
   }
 
   const shelfAdd = $('shelf-add')
@@ -2956,8 +3006,15 @@
   if (deskChat) deskChat.addEventListener('click', readCurrentWithHer)
   const deskNextBtn = $('desk-next')
   if (deskNextBtn) deskNextBtn.addEventListener('click', deskNext)
-  const deskNoteBtn = $('desk-note')
-  if (deskNoteBtn) deskNoteBtn.addEventListener('click', deskNote)
+  const deskPrev = $('desk-prev')
+  if (deskPrev) deskPrev.addEventListener('click', () => deskGoto((SH.page || 1) - 1))
+  const deskNextPage = $('desk-nextpage')
+  if (deskNextPage) deskNextPage.addEventListener('click', () => deskGoto((SH.page || 1) + 1))
+  const deskPageInput = $('desk-page')
+  if (deskPageInput) {
+    deskPageInput.addEventListener('change', () => deskGoto(deskPageInput.value))
+    deskPageInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') deskGoto(deskPageInput.value) })
+  }
 
   function runExploreFromChat(topic) {
     const tab = document.querySelector('.mode-tab[data-mode="explore"]')
@@ -3297,11 +3354,23 @@
 
   // ---------- 发送 ----------
   async function send() {
+    const originalText = input.value
+    try {
+      await sendInner()
+    } catch (e) {
+      // 任何异常都不能让用户打的字消失：把原文放回输入框并提示
+      if (!input.value) { input.value = originalText; autosize() }
+      setStatus('发送出错：' + ((e && e.message) || e), false)
+    }
+  }
+
+  async function sendInner() {
     let text = input.value.trim();
     const images = pendingImages.slice();
     const docs = pendingDocs.slice();
     const quoteText = pendingQuote ? pendingQuote.text : '';
     const quoteTs = pendingQuote ? pendingQuote.ts : '';
+    const quoteShelf = pendingQuote && pendingQuote.shelf ? pendingQuote.shelf : null;
     if (!text && !images.length && !docs.length && !quoteText) return;
 
     // 超长纯文本：先问一句要不要当文档读（只有「不附图片、不附文件」时才问）
@@ -3323,7 +3392,7 @@
             autosize()
             pendingDocs.push({ docId: d.docId, name: d.name || '一大段文字', chars: d.chars || text.length, pages: d.pages || 1 })
             // 立刻发送（只带这一份文档）
-            await sendPending({ text: '', images: [], docs: pendingDocs.slice(), quoteText: '', quoteTs: '' })
+            await sendPending({ text: '', images: [], docs: pendingDocs.slice(), quoteText: '', quoteTs: '', quoteShelf: null })
             return
           }
           setStatus((d && d.error) || '存文档失败，照常发送', false)
@@ -3333,14 +3402,11 @@
       }
     }
 
-    await sendPending({ text, images, docs, quoteText, quoteTs })
+    await sendPending({ text, images, docs, quoteText, quoteTs, quoteShelf })
   }
 
   // 真正的发送：把「图片 + 文件引用 + 文本」合成一条消息，一起发给她
-  async function sendPending({ text, images, docs, quoteText, quoteTs }) {
-    unlockAudio();
-    input.value = '';
-    autosize();
+  async function sendPending({ text, images, docs, quoteText, quoteTs, quoteShelf }) {
     let bubbleText = quoteText
       ? (text ? text : '')
       : text;
@@ -3360,7 +3426,12 @@
     const userTs = Date.now();
     const meta = {}
     if (quoteText) { meta.quote = quoteText; meta.quoteTs = quoteTs }
+    if (quoteShelf) meta.shelfRef = quoteShelf
     if (docMeta) meta.docRef = docMeta
+    // 先落气泡，再清空输入框：任何一步失败都不会让文字凭空消失
+    unlockAudio();
+    input.value = '';
+    autosize();
     addBubble('user', bubbleText, images.length ? images : undefined, Object.keys(meta).length ? meta : undefined, userTs);
     // 引用：content 存用户的文字，meta.quote 存被引用原文
     S.history.push({

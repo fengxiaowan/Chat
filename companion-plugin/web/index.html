@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>闲聊</title>
-<link rel="stylesheet" href="/liao/style.css?v=20261203files1">
+<link rel="stylesheet" href="/liao/style.css?v=20261203shelfoff">
 </head>
 <body>
 <div class="companion-layout" id="companion-layout">
@@ -15,7 +15,6 @@
       <button class="mode-tab" data-mode="album" title="相册">📷 相册</button>
       <button class="mode-tab" data-mode="map" title="散步纸">🗺 散步纸</button>
       <button class="mode-tab" data-mode="explore" title="探索">🌱 探索</button>
-      <button class="mode-tab" data-mode="shelf" title="书架">📚 书架</button>
 
       <!-- 收纳：不常用的模块收进这里 -->
       <div class="mode-more" id="mode-more">
@@ -172,14 +171,20 @@
           <span id="desk-progress" class="desk-progress"></span>
           <button id="desk-close" class="shelf-btn" title="把书放回书架">✕</button>
         </div>
+        <div class="desk-pager">
+          <button id="desk-prev" class="shelf-btn" title="上一页">‹</button>
+          <input id="desk-page" class="desk-page" inputmode="numeric" title="跳到第几页">
+          <span id="desk-pages" class="desk-pages"></span>
+          <button id="desk-nextpage" class="shelf-btn" title="下一页">›</button>
+        </div>
         <div id="desk-text" class="desk-text"></div>
         <div id="desk-images" class="desk-images"></div>
         <div class="desk-actions">
-          <button id="desk-chat" class="shelf-go">跟她一起读这段</button>
-          <button id="desk-note" class="shelf-ghost">记下她的想法</button>
+          <button id="desk-chat" class="shelf-go">引用这段，一起聊</button>
           <button id="desk-next" class="shelf-ghost">读下一段</button>
         </div>
       </div>
+      <div id="desk-cards" class="desk-cards"></div>
     </section>
   </aside>
 
@@ -326,8 +331,8 @@
 <link rel="stylesheet" href="/liao/vendor/maplibre-gl.css">
 <script src="/liao/vendor/maplibre-gl.js?v=20261127fog2"></script>
 <script src="/liao/walkmap.js?v=20261130explore"></script>
-<script src="/liao/explore.js?v=20261203files1"></script>
-<script src="/liao/app.js?v=20261203files1"></script>
+<script src="/liao/explore.js?v=20261203shelfoff"></script>
+<script src="/liao/app.js?v=20261203shelfoff"></script>
 <script>
   // 华为浏览器切回时可能回收页面进程；缓存页面壳，恢复后先把本地对话画出来。
   if ('serviceWorker' in navigator) {

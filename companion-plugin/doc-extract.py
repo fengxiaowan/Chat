@@ -94,7 +94,22 @@ def extract_docx(path, outdir):
             pass
 
     text = clean_text("\n".join(parts))
-    return {"text": text, "images": saved, "kind": "docx"}
+    # 真实页数：Word 能算时用它（否则 None，交给前端按字数估）
+    pages = None
+    try:
+        import win32com.client
+        word = win32com.client.DispatchEx("Word.Application")
+        word.Visible = False
+        word.DisplayAlerts = 0
+        try:
+            d = word.Documents.Open(os.path.abspath(path), False, True)
+            pages = int(d.ComputeStatistics(2))  # wdStatisticPages
+            d.Close(0)
+        finally:
+            word.Quit()
+    except Exception:
+        pages = None
+    return {"text": text, "images": saved, "kind": "docx", "pages": pages}
 
 
 def extract_pdf(path, outdir):
@@ -132,8 +147,13 @@ def extract_word_com(path, outdir):
     word.Visible = False
     word.DisplayAlerts = 0
     tmp_docx = os.path.join(outdir, "_converted.docx")
+    pages = None
     try:
         doc = word.Documents.Open(os.path.abspath(path), False, True)
+        try:
+            pages = int(doc.ComputeStatistics(2))
+        except Exception:
+            pages = None
         # 16 = wdFormatXMLDocument (docx)
         doc.SaveAs2(tmp_docx, 16)
         doc.Close(0)
@@ -142,7 +162,12 @@ def extract_word_com(path, outdir):
             word.Quit()
         except Exception:
             pass
-    return extract_docx(tmp_docx, outdir)
+    r = extract_docx(tmp_docx, outdir)
+    try:
+        r["pages"] = pages
+    except Exception:
+        pass
+    return r
 
 
 def extract_mht(path, outdir):

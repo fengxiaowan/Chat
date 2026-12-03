@@ -24,6 +24,10 @@ import * as THREAD_STORE from './thread-store.js'
 import * as DOC_STORE from './doc-store.js'
 import * as SHELF_STORE from './shelf-store.js'
 
+// 书架/书桌暂时停用：入口隐藏、聊天注入全部关闭、接口返回 503。
+// 代码和数据都保留，以后把 SHELF_ENABLED 改回 true 即可恢复。
+const SHELF_ENABLED = false
+
 export const inject = ['webServer', 'llm', 'agentDefaultModel']
 
 const ROOT = new URL('./web/', import.meta.url)
@@ -1424,6 +1428,9 @@ function buildSystem(notes, recallText, backText, factsText, history, opts = {})
   if (opts.docText) {
     out += `\n\n${opts.docText}`
   }
+  if (opts.shelfMemory) {
+    out += `\n\n${opts.shelfMemory}`
+  }
   // 汇报模式：这是你散步回来，接着刚才的话讲你看到的东西。不要在这里再写「探索：」提议，
   // 也不要另起话题——就当她本人刚回到家继续说。人格/记忆/事实都保留，所以口吻和平时一致。
   if (opts.forReport) {
@@ -2246,6 +2253,7 @@ async function docPost(req, res) {
     let text = String(body && body.text || '')
     let kind = String(body && body.kind || '').trim() || 'text'
     let images = []
+    let realPages = null
     const b64 = String(body && (body.dataUrl || body.fileBase64) || '')
     const mime = String(body && body.mime || '')
     if (b64) {
@@ -2264,12 +2272,10 @@ async function docPost(req, res) {
       text = parsed.text
       kind = parsed.kind || 'text'
       images = Array.isArray(parsed.images) ? parsed.images : []
-      if (parsed.pages && kind === 'pdf') {
-        // PDF 页数由解析器给出
-      }
+      realPages = parsed.pages || null
     }
     if (!text.trim()) return sendJson(res, 400, { error: '没有正文内容' })
-    const saved = DOC_STORE.saveDoc(DOCS_DIR, { text, name, kind, source })
+    const saved = DOC_STORE.saveDoc(DOCS_DIR, { text, name, kind, source, pages: realPages })
     // 内嵌图片单独落盘，之后她「看」文档里的插图用
     let imageCount = 0
     if (images.length && saved && saved.docId) {
@@ -2322,16 +2328,21 @@ function bookInfo(book) {
   return {
     id: book.id, name: book.name, docId: book.docId,
     units: (book.units || []).length, cursor: book.cursor || 0,
-    notes: (book.notes || []).length, finished: !!book.finished,
+    notes: (book.notes || []).length, cards: (book.cards || []).length,
+    pages: book.pages || null,
+    unitPages: (book.units || []).map((u) => ({ i: u.i, pageStart: u.pageStart, pageEnd: u.pageEnd, chars: u.chars })),
+    finished: !!book.finished,
   }
 }
 
 async function shelfPost(req, res) {
+  if (!SHELF_ENABLED) return sendJson(res, 503, { error: '书架暂时停用' })
   let body
   try { body = await readJson(req) } catch { return sendJson(res, 400, { error: 'bad json' }) }
   const action = String((body && body.action) || '')
   try {
     if (action === 'list') {
+      migrateShelfPages()
       const st = loadShelfState()
       return sendJson(res, 200, { ok: true, active: st.active, books: SHELF_STORE.listBooks(SHELF_DIR) })
     }
@@ -2339,7 +2350,7 @@ async function shelfPost(req, res) {
       const docId = String((body && body.docId) || '')
       const doc = DOC_STORE.loadDoc(DOCS_DIR, EXPLORE_DOCS_DIR, docId)
       if (!doc) return sendJson(res, 404, { error: '找不到这个文档' })
-      const book = SHELF_STORE.addBook(SHELF_DIR, { docId, name: doc.name || '未命名', docText: doc.text })
+      const book = SHELF_STORE.addBook(SHELF_DIR, { docId, name: doc.name || '未命名', docText: doc.text, pages: doc.pages || null })
       return sendJson(res, 200, { ok: true, book: bookInfo(book) })
     }
     if (action === 'remove') {
@@ -2370,7 +2381,11 @@ async function shelfPost(req, res) {
       return sendJson(res, 200, {
         ok: true,
         book: bookInfo(book),
-        unit: { index: unit.index, text: unit.text, images: unit.images.slice(0, 9), total: unit.total },
+        unit: {
+          index: unit.index, text: unit.text, images: unit.images.slice(0, 9), total: unit.total,
+          pageStart: unit.unit.pageStart, pageEnd: unit.unit.pageEnd, chars: unit.unit.chars,
+        },
+        cards: (book.cards || []).slice(-6).map((c) => ({ pageStart: c.pageStart, pageEnd: c.pageEnd, theme: c.theme, content: c.content })),
       })
     }
     if (action === 'note') {
@@ -2414,6 +2429,178 @@ function activeShelfUnit() {
   const unit = SHELF_STORE.currentUnit(book, DOCS_DIR, EXPLORE_DOCS_DIR)
   if (!unit) return null
   return { book, unit }
+}
+
+function loadBookFresh(id) {
+  try { return SHELF_STORE.loadBook(SHELF_DIR, id) } catch { return null }
+}
+
+// 这一句是不是「在读这本书」。书在桌上不代表每轮都要读；只有明确的读/聊这本书
+// 或谈到书里的内容时才注入正文和图，闲聊轮一律不注入。
+const SHELF_READ_CUES = /读|这一段|这页|下一页|上一页|翻页|书|文档|这段|刚才那(段|页)|里面(说|讲)|这篇|图\d|第\d+页|作者|书里/
+function isShelfReadIntent(text, book) {
+  const s = String(text || '')
+  if (!s.trim()) return false
+  if (SHELF_READ_CUES.test(s)) return true
+  // 提到书名里的关键词（如「风之旅人」）也算
+  const name = String((book && book.name) || '').replace(/\.\w+$/, '')
+  const core = name.replace(/[《》\s]/g, '').slice(0, 8)
+  return !!core && s.includes(core)
+}
+
+// 老书升级：文档后来拿到了真实页数，就按真实页重建单元（保留进度、笔记、卡片）。
+let shelfPageMigrating = false
+function migrateShelfPages() {
+  if (shelfPageMigrating) return
+  shelfPageMigrating = true
+  try {
+    for (const rec of SHELF_STORE.listBooks(SHELF_DIR)) {
+      if (rec.pages) continue
+      const book = SHELF_STORE.loadBook(SHELF_DIR, rec.id)
+      if (!book || book.pages) continue
+      const doc = DOC_STORE.loadDoc(DOCS_DIR, EXPLORE_DOCS_DIR, book.docId)
+      if (!doc) continue
+      let pages = doc.pages || pageHintFromName(doc.name || book.name)
+      if (!pages) continue
+      if (!doc.pages) {
+        // 把识别到的页数登记进文档，之后都按真实页
+        try {
+          const p = DOC_STORE.loadDoc(DOCS_DIR, EXPLORE_DOCS_DIR, book.docId)
+          if (p) {
+            const fp = new URL('./docs/' + String(book.docId).replace(/[^A-Za-z0-9_-]/g, '') + '.json', DATA_URL)
+            const raw = JSON.parse(readFileSync(fp, 'utf8'))
+            raw.pages = pages
+            writeJsonUrl(fp, raw)
+          }
+        } catch {}
+      }
+      SHELF_STORE.rebuildWithPages(SHELF_DIR, book, doc.text, pages)
+    }
+  } catch {} finally {
+    shelfPageMigrating = false
+  }
+}
+
+// 从文件名里的「63页」这种提示取页数（老文档没有元信息时的兜底）
+function pageHintFromName(name) {
+  const m = String(name || '').match(/(\d+)\s*页/)
+  const n = m ? Number(m[1]) : 0
+  return n >= 2 && n <= 2000 ? n : null
+}
+
+// 书不在桌上时：从书架的阅读卡里挑「和当前话题相关」的几条，轻量注入。
+// 这是解决「书下桌就失忆」的关键：记得读过，但不背全文；并明确边界，防瞎说。
+function shelfMemoryBlock(query) {
+  try {
+    const books = SHELF_STORE.listBooks(SHELF_DIR)
+    if (!books.length) return ''
+    const q = String(query || '')
+    const qG = bigrams(q)
+    const hits = []
+    for (const rec of books) {
+      const book = SHELF_STORE.loadBook(SHELF_DIR, rec.id)
+      if (!book) continue
+      for (const c of book.cards || []) {
+        const text = `${book.name} ${c.theme} ${c.content} ${(c.keywords || []).join(' ')}`
+        let score = 0
+        if (q && text.includes(q)) score += 3
+        for (const kw of c.keywords || []) if (kw && q.includes(kw)) score += 2
+        const tg = bigrams(text)
+        let ov = 0
+        for (const g of qG) if (tg.has(g)) ov++
+        score += Math.min(2, ov * 0.15)
+        if (score > 0.6) hits.push({ book, card: c, score })
+      }
+    }
+    if (!hits.length) return ''
+    hits.sort((a, b) => b.score - a.score)
+    const lines = hits.slice(0, 3).map(({ book, card }) =>
+      `· 《${String(book.name).replace(/\.\w+$/, '')}》第${card.pageStart + 1}-${card.pageEnd + 1}页：${card.theme}——${card.content}`)
+    return '【你们一起读过的书，你记得这些（没读到的部分别编）】\n' + lines.join('\n') +
+      '\n（这些是你读过的书留下的印象；不要主动长篇复述，对方问起就自然接，没读到的部分直说没读到。）'
+  } catch { return '' }
+}
+
+// 她读完一个单元后，自动压成一条「阅读卡」，同时写进书架和统一事件记忆。
+// 便宜模型、短输出；失败就跳过，不阻塞聊天。
+export async function makeReadingCard(ctx, book, unit, excerpt) {
+  // 提取模型偶尔 502/很慢：最多等 8 秒，超时或失败就直接用本地摘要，保证卡片一定落下。
+  const local = () => localReadingCard(unit, excerpt, book.replyText)
+  return await Promise.race([
+    makeReadingCardLLM(ctx, book, unit, excerpt).catch(() => null),
+    new Promise((r) => setTimeout(() => r(null), 8000)),
+  ]).then((card) => card || local())
+}
+
+async function makeReadingCardLLM(ctx, book, unit, excerpt) {
+  const sys = `你在帮一个读者整理她刚读完的一段书的记忆。只输出 JSON，不要别的字。
+{"theme":"12字以内概括这段最值得记的点","content":"她读完这段会记住的关键内容，25~50字","keywords":["3~5个能被以后搜到的词"]}
+要求：只记这段里真实写了的东西，不要编造；如果这段主要是图，就写图在说明什么。`
+  const userText = `书名：${book.name}\n这是第 ${u.pageStart + 1}~${u.pageEnd + 1} 页。\n` +
+    `她读完后自己说的话（这是重点，卡片要写她真正读懂了什么）：\n${String(book.replyText || '').slice(0, 1200)}\n\n` +
+    `这一段原文（只用来核对，不要照抄标题/译者/网站信息）：\n${String(excerpt).slice(0, 900)}`
+  let text = ''
+  try {
+    const { provider, model } = extractSelection(tune())
+    for await (const chunk of ctx.llm.stream({
+      provider, model, system: sys,
+      messages: [{ role: 'user', content: [{ type: 'text', text: userText }] }],
+      temperature: 0.2, maxTokens: 200, reasoningEffort: 'low',
+    })) {
+      if (isText(chunk)) text += chunk.text
+    }
+  } catch { return null }
+  let j = null
+  try {
+    const i = text.indexOf('{'), k = text.lastIndexOf('}')
+    j = i >= 0 && k > i ? JSON.parse(text.slice(i, k + 1)) : null
+  } catch {}
+  if (!j || (!j.theme && !j.content)) return null
+  return {
+    unit: unit.i, pageStart: unit.pageStart, pageEnd: unit.pageEnd,
+    theme: String(j.theme || '').slice(0, 30),
+    content: String(j.content || '').slice(0, 200),
+    keywords: (Array.isArray(j.keywords) ? j.keywords : []).map((s) => String(s).slice(0, 20)).filter(Boolean).slice(0, 6),
+  }
+}
+
+// 把阅读卡并入统一记忆（L1 事件卡），书下桌也不会失忆。
+export function localReadingCard(unit, excerpt, replyText) {
+  // 优先用她自己说的话做卡片内容；原文只在她没说话时兜底。
+  const spoken = String(replyText || '').replace(/\s+/g, ' ').trim()
+  const text = (spoken || String(excerpt || '')).replace(/〔图 \d+〕/g, '').replace(/\s+/g, ' ').trim()
+  if (!text) return null
+  const first = text.split(/[。！？]/).map((s) => s.trim()).filter((s) => s.length >= 8)[0] || text.slice(0, 60)
+  const terms = []
+  for (const m of text.matchAll(/[\u4e00-\u9fa5]{2,6}/g)) {
+    const t = m[0]
+    if (['我们', '你们', '他们', '这个', '那个', '就是', '可以', '如果', '因为', '所以', '什么', '一个'].includes(t)) continue
+    if (!terms.includes(t)) terms.push(t)
+    if (terms.length >= 5) break
+  }
+  return { unit: unit.i, pageStart: unit.pageStart, pageEnd: unit.pageEnd, theme: first.slice(0, 26), content: text.slice(0, 120), keywords: terms }
+}
+
+function pushReadingCardToMemory(book, unit, card) {
+  try {
+    const mem = loadMemory()
+    const pageLabel = `第${unit.pageStart + 1}-${unit.pageEnd + 1}页`
+    const ep = {
+      id: 'e-read-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+      ts: new Date().toISOString(),
+      theme: `读《${String(book.name).replace(/\.\w+$/, '')}》${pageLabel}：${card.theme}`.slice(0, 40),
+      content: card.content,
+      mood: '',
+      status: 'done',
+      keywords: Array.from(new Set([...card.keywords, '书架', '精读', String(book.name).replace(/\.\w+$/, '').slice(0, 20)])).slice(0, 8),
+      bookId: book.id,
+    }
+    mem.episodes = (mem.episodes || []).concat([ep])
+    sinkEpisodesToWeekly(mem)
+    sinkWeeklyToMonthly(mem)
+    writeMemory(mem)
+    return ep
+  } catch { return null }
 }
 
 // ---------- 状态层：把「做了 / 没做」收拾成一小块 ----------
@@ -3519,6 +3706,7 @@ async function serveGet(request) {
     return jsonResponse({ threads: listThreads() })
   }
   if (path === `${BASE}/shelf/list`) {
+    if (!SHELF_ENABLED) return jsonResponse({ ok: true, disabled: true, active: null, books: [] })
     const st = loadShelfState()
     return jsonResponse({ ok: true, active: st.active, books: SHELF_STORE.listBooks(SHELF_DIR) })
   }
@@ -3932,6 +4120,7 @@ async function chat(ctx, req, res) {
   let docText = ''
   let docRefs = []
   let shelf = null
+  let shelfMemory = ''
   try {
     docRefs = recentDocRefs(ctxBuild.history)
     // 前端本次显式附带的文件（发送时才带上，保证这一轮一定看得到）
@@ -3939,16 +4128,41 @@ async function chat(ctx, req, res) {
       if (d && d.docId && !docRefs.some((r) => r.docId === d.docId)) docRefs.push(d)
     }
     if (docRefs.length) docText = buildDocBlock(docRefs, lastUser ? lastUser.content : '')
+    // 书不在桌上时，也能记得「一起读过什么」：按当前话题捞 1~3 条阅读卡，很小。
+    if (SHELF_ENABLED && lastUser) shelfMemory = shelfMemoryBlock(lastUser.content)
     // 书桌上正在读的书：注入「当前阅读单元」原文 + 该单元以前的读书笔记
-    shelf = activeShelfUnit()
-    if (shelf) {
+    shelf = SHELF_ENABLED ? activeShelfUnit() : null
+    const shelfRef = SHELF_ENABLED
+      ? [...(ctxBuild.history || [])].reverse().find((m) => m && m.meta && m.meta.shelfRef)
+      : null
+    // 关键：书在桌上≠每轮都要读。只有「对方这次点了引用这段」或「发言在说这本书」
+    // 才注入正文和图；否则只给阅读卡（很小），闲聊不受影响。
+    const wantsReading = !!shelfRef || (!!lastUser && isShelfReadIntent(lastUser.content, shelf && shelf.book))
+    if (!shelf && shelfRef) {
+      const sid = shelfRef.meta.shelfRef.bookId
+      const book = loadBookFresh(sid)
+      if (book) {
+        const unit = SHELF_STORE.currentUnit(book, DOCS_DIR, EXPLORE_DOCS_DIR)
+        if (unit) shelf = { book, unit }
+      }
+    }
+    if (shelf && wantsReading) {
       const b = shelf.book, u = shelf.unit
-      const noteLines = (b.notes || []).slice(-12).map((n) => `· 第${Number(n.unit) + 1}单元：${String(n.text).slice(0, 120)}`).join('\n')
+      const cardLines = (b.cards || []).slice(-8).map((c) => `· 第${Number(c.pageStart) + 1}-${Number(c.pageEnd) + 1}页：${c.theme}${c.content ? '——' + c.content : ''}`).join('\n')
+      const noteLines = (b.notes || []).slice(-8).map((n) => `· 第${Number(n.pageStart || n.unit0 || 0) + 1}页：${String(n.text).slice(0, 120)}`).join('\n')
       docText = (docText ? docText + '\n\n' : '') +
-        `【书桌上正在精读《${b.name}》：第 ${u.index + 1}/${u.total} 个阅读单元】\n` +
-        `（这一单元就是对方想跟你一起读的这段；里面有 ${u.images.length} 张图，图会作为附件一起给你。读完你只挑真正有感觉的说，不要逐段复述。）\n` +
-        (noteLines ? `【你之前读这本书记下的想法】\n${noteLines}\n` : '') +
+        `【书桌上正在精读《${b.name}》：第 ${u.unit.pageStart + 1}-${u.unit.pageEnd + 1} 页，共 ${u.total} 段】\n` +
+        `（这一单元就是对方想跟你一起读的这段；里面有 ${u.images.length} 张图，图会作为附件一起给你。读完你只挑真正有感觉的说，不要逐段复述。没读到的页不要猜。）\n` +
+        (cardLines ? `【你之前读这本书留下的阅读卡】\n${cardLines}\n` : '') +
+        (noteLines ? `【对方给你的批注】\n${noteLines}\n` : '') +
         `【本单元正文】\n${u.text.slice(0, 3000)}`
+    } else if (shelf && shelf.book) {
+      // 闲聊轮：只告诉她「桌上还放着这本书、读到哪」，不塞正文和图。
+      const b = shelf.book
+      const u = shelf.unit
+      docText = (docText ? docText + '\n\n' : '') +
+        `【书桌上放着《${b.name}》，读到第 ${u.unit.pageStart + 1}-${u.unit.pageEnd + 1} 页】\n` +
+        `（对方这轮不是要读它，别主动提里面的内容、别念图；对方想读时会说。）`
     }
   } catch {}
   const recall = lastUser ? dedupNegativeRecall(recallEpisodes(lastUser.content, mem)) : []
@@ -4094,8 +4308,10 @@ async function chat(ctx, req, res) {
 
   let count = 0
   let tail = ''
+  const roundReply = []
   const emit = (bubble) => {
     count += 1
+    if (bubble) roundReply.push(bubble)
     if (count > cfg.maxBubbles) { tail += bubble; return }
     sse(res, { type: 'bubble', text: bubble })
     if (wantTts) synthTts(bubble).catch(() => {})
@@ -4139,13 +4355,13 @@ async function chat(ctx, req, res) {
           for (const u of collectDocImages(docRefs, 2)) userContent.push({ type: 'image_url', image_url: { url: u } })
         }
         // 书桌当前单元自带的图（最多 6 张）
-        if (shelf && shelf.unit && Array.isArray(shelf.unit.images)) {
+        if (shelf && wantsReading && shelf.unit && Array.isArray(shelf.unit.images)) {
           for (const u of shelf.unit.images.slice(0, 6)) userContent.push({ type: 'image_url', image_url: { url: u } })
         }
         const options = {
           provider,
           model,
-          system: buildSystem(memory, recallStr, backStr, factsStr, history, { reelText, docText })
+          system: buildSystem(memory, recallStr, backStr, factsStr, history, { reelText, docText, shelfMemory })
             + (digestText ? '\n\n【你翻到的一段相关旧事（仅供你自己参考；和对方问的对得上就用，拿不准或对不上就照实说记不清，别硬套）】\n' + digestText : '')
             + (gameBlock(game) ? '\n\n' + gameBlock(game) : '\n\n【关于棋局】如果对方提到下棋、复盘或这局怎么下的，你现在手上没有具体棋局面，直接说记不清或不知道，绝不许自己编造棋盘或结果。')
             + (memoBlock(memo) ? '\n\n' + memoBlock(memo) : '')
@@ -4167,6 +4383,7 @@ async function chat(ctx, req, res) {
         }
         for (const b of splitter.flush()) emit(b)
         if (tail) {
+          roundReply.push(tail)
           sse(res, { type: 'bubble', text: tail })
           if (wantTts) synthTts(tail).catch(() => {})
         }
@@ -4210,6 +4427,25 @@ async function chat(ctx, req, res) {
     }
   } finally {
     clearInterval(heartbeat)
+    // 书桌精读：不论回复是否成功到达这里，都尝试沉淀一条阅读卡（异步，不拖慢请求）。
+    // 放在 finally 里，避免「重试/空回复」把卡片分支跳过。
+    if (count > 0 && shelf && wantsReading && shelf.book && shelf.unit) {
+      try {
+        const b = loadBookFresh(shelf.book.id)
+        const unitInfo = shelf.unit.unit || shelf.unit
+        const already = b && (b.cards || []).some((c) => Number(c.unit) === Number(unitInfo && unitInfo.i))
+        if (!already) {
+          const excerpt = String(shelf.unit.text || '').slice(0, 1600)
+          // 用她自己这一轮说的话作为卡片的真正内容；原文只做核对。
+          const replyBook = { ...shelf.book, replyText: roundReply.join('\n') }
+          makeReadingCard(ctx, replyBook, unitInfo, excerpt).then((card) => {
+            if (!card) return
+            SHELF_STORE.addReadingCard(SHELF_DIR, shelf.book.id, card)
+            pushReadingCardToMemory(shelf.book, unitInfo, card)
+          }).catch(() => {})
+        }
+      } catch {}
+    }
     sse(res, { type: 'done' })
     if (!res.writableEnded) res.end()
   }

@@ -14,8 +14,11 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync, rename
 import { join } from 'node:path'
 import * as DOC from './doc-store.js'
 
-const UNIT_TARGET = 1800 // 每个阅读单元目标字数
+const UNIT_TARGET = 1800 // 没有真实页码时，每个阅读单元目标字数
 const UNIT_MAX = 2600    // 硬上限，避免一段太大
+// 有真实页码（Word/PDF 能算出）时，每页的字数上限。一页通常 200~900 字；
+// 把 2 页并成一段，既不至于每轮太碎，也能对上「翻页」。
+const PAGE_GROUP_CHARS = 1400
 
 function atomicWrite(file, text) {
   const tmp = file + '.tmp-' + process.pid + '-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6)
@@ -29,6 +32,67 @@ function safeId(id) { return String(id || '').replace(/[^A-Za-z0-9_-]/g, '') }
 
 // 把正文切成阅读单元：优先在段落/句号处断，别把一句话劈开。
 export function splitUnits(text, withImages = true) {
+  return splitUnitsByLength(text, withImages)
+}
+
+// 按真实页数切：没拿到每页字数时，用总字数/总页数近似均分。
+function pageOffsets(src, pages) {
+  // 用换页标记或均分估算每页边界。docx 抽出的正文没有分页符，只能均分；
+  // 但每页边界会吸附到最近的段落/句末，避免劈句子。
+  const n = Math.max(1, Number(pages) || 1)
+  const out = [0]
+  let pos = 0
+  const approx = src.length / n
+  for (let p = 1; p < n; p++) {
+    const want = Math.round(p * approx)
+    const lo = Math.max(pos + 1, want - Math.round(approx * 0.4))
+    const hi = Math.min(src.length, want + Math.round(approx * 0.4))
+    const window = src.slice(lo, hi)
+    const pick = bestBoundary(window)
+    const at = pick >= 0 ? lo + pick + 1 : hi
+    out.push(Math.min(src.length, Math.max(pos + 1, at)))
+    pos = out[out.length - 1]
+  }
+  out.push(src.length)
+  return out
+}
+
+// 按「真实页」切阅读单元：每单元 1~N 页（合并到 PAGE_GROUP_CHARS），带 pageStart/pageEnd。
+export function splitUnitsByPages(text, pages, withImages = true) {
+  const src = String(text || '')
+  const offs = pageOffsets(src, pages)
+  const units = []
+  let i = 0
+  let p = 0
+  while (p < offs.length - 1) {
+    const startPage = p
+    let endPage = p
+    let start = offs[p]
+    let end = offs[p + 1]
+    while (endPage + 1 < offs.length - 1 && (offs[endPage + 2] - start) <= PAGE_GROUP_CHARS) {
+      endPage += 1
+      end = offs[endPage + 1]
+    }
+    const chunk = src.slice(start, end)
+    const imgMarkers = []
+    for (let k = 0; k < chunk.length; k++) {
+      if (chunk.startsWith('〔图 ', k)) {
+        const m = chunk.slice(k).match(/^〔图 (\d+)〕/)
+        if (m) imgMarkers.push(Number(m[1]))
+      }
+    }
+    units.push({
+      i: i++, start, end, chars: chunk.length,
+      pageStart: startPage, pageEnd: endPage,
+      images: withImages ? imgMarkers : [],
+      preview: chunk.replace(/\s+/g, ' ').slice(0, 60),
+    })
+    p = endPage + 1
+  }
+  return units
+}
+
+function splitUnitsByLength(text, withImages = true) {
   const src = String(text || '')
   const units = []
   let pos = 0
@@ -54,13 +118,16 @@ export function splitUnits(text, withImages = true) {
       }
     }
     units.push({
-      i: unitIndex++,
+      i: unitIndex,
       start: pos,
       end,
       chars: chunk.length,
+      pageStart: unitIndex,
+      pageEnd: unitIndex,
       images: withImages ? imgMarkers : [],
       preview: chunk.replace(/\s+/g, ' ').slice(0, 60),
     })
+    unitIndex++
     pos = end
   }
   return units
@@ -77,17 +144,27 @@ function bestBoundary(window) {
 }
 
 // 新建一本书（同一 docId 重复放回书架不会重复建）
-export function addBook(dir, { docId, name, docText }) {
+export function addBook(dir, { docId, name, docText, pages }) {
   ensure(dir)
   const id = 'b-' + String(docId || Date.now()).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 18)
   const p = bookPath(dir, id)
   if (existsSync(p)) {
-    try { return JSON.parse(readFileSync(p, 'utf8')) } catch {}
+    try {
+      const old = JSON.parse(readFileSync(p, 'utf8'))
+      // 老书没有真实页码，重建一次单元（保留进度/笔记）
+      if (pages && !old.pages) {
+        old.pages = Number(pages)
+        old.units = splitUnitsByPages(docText, pages)
+        old.cursor = Math.min(old.cursor || 0, old.units.length - 1)
+        atomicWrite(p, JSON.stringify(old))
+      }
+      return old
+    } catch {}
   }
-  const units = splitUnits(docText)
+  const units = pages ? splitUnitsByPages(docText, pages) : splitUnits(docText)
   const book = {
-    id, docId, name: String(name || '未命名').slice(0, 120),
-    units, cursor: 0, notes: [],
+    id, docId, name: String(name || '未命名').slice(0, 120), pages: pages || null,
+    units, cursor: 0, notes: [], cards: [],
     createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), finished: false,
   }
   atomicWrite(p, JSON.stringify(book))
@@ -104,6 +181,50 @@ export function saveBook(dir, book) {
   book.finished = !!book.cursor && book.cursor >= (book.units || []).length
   atomicWrite(bookPath(dir, book.id), JSON.stringify(book))
   return book
+}
+
+// 一条「阅读卡」：她读完这一单元后留下的、属于统一记忆的摘要。
+// 存在书上也同步写进 events（由 index.js 负责），这样书下桌也不会失忆。
+export function addReadingCard(dir, id, card) {
+  const book = loadBook(dir, id)
+  if (!book) return null
+  const item = {
+    unit: Number(card.unit) || 0,
+    pageStart: Number(card.pageStart) || 0,
+    pageEnd: Number(card.pageEnd) || 0,
+    theme: String(card.theme || '').slice(0, 30),
+    content: String(card.content || '').slice(0, 200),
+    keywords: (Array.isArray(card.keywords) ? card.keywords : []).map((s) => String(s).slice(0, 20)).filter(Boolean).slice(0, 6),
+    at: new Date().toISOString(),
+  }
+  book.cards = (book.cards || []).concat([item]).slice(-300)
+  saveBook(dir, book)
+  return item
+}
+
+export function listReadingCards(dir, id, limit = 20) {
+  const book = loadBook(dir, id)
+  return (book && book.cards ? book.cards : []).slice(-limit)
+}
+
+// 老书升级到真实页单元：保留已读页（按原来读到的大致位置）、笔记、阅读卡。
+export function rebuildWithPages(dir, book, docText, pages) {
+  if (!book || !pages) return book
+  const oldCursor = Number(book.cursor) || 0
+  const oldUnits = book.units || []
+  const oldStart = oldUnits[oldCursor] ? oldUnits[oldCursor].start : 0
+  const units = splitUnitsByPages(docText, pages)
+  // 找离旧位置最近的单元
+  let newCursor = 0
+  for (let i = 0; i < units.length; i++) {
+    if (units[i].start <= oldStart) newCursor = i
+  }
+  book.pages = Number(pages)
+  book.units = units
+  book.cursor = Math.min(newCursor, units.length - 1)
+  book.notes = book.notes || []
+  book.cards = book.cards || []
+  return saveBook(dir, book)
 }
 
 export function listBooks(dir) {

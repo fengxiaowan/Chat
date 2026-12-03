@@ -1348,3 +1348,11 @@ footer {
 .desk-images { display: flex; flex-wrap: wrap; gap: 6px; }
 .desk-images img { width: 96px; height: 96px; object-fit: cover; border-radius: 6px; border: 1px solid #e6dfcf; }
 .desk-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.desk-pager { display: flex; align-items: center; gap: 6px; }
+.desk-page { width: 52px; text-align: center; border: 1px solid #e6dfcf; border-radius: 6px; padding: 3px 4px; font-size: 13px; }
+.desk-pages { font-size: 12px; color: #999; }
+.desk-cards { display: flex; flex-direction: column; gap: 6px; }
+.desk-cards-head { font-size: 12px; color: #999; }
+.desk-card { background: #fbf7ee; border-radius: 8px; padding: 8px 10px; }
+.desk-card-title { font-size: 12px; color: #8a7a5e; }
+.desk-card-body { font-size: 12px; color: #555; line-height: 1.6; margin-top: 2px; }

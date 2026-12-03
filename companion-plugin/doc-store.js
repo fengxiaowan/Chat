@@ -48,7 +48,7 @@ function fingerprint(text, name, source) {
 }
 
 // 保存一段文本（同内容反复贴不会产新文档）
-export function saveDoc(dir, { text, name, kind = 'text', source = '' }) {
+export function saveDoc(dir, { text, name, kind = 'text', source = '', pages }) {
   const full = String(text || '')
   if (!full.trim()) return null
   ensureDocDir(dir)
@@ -63,13 +63,13 @@ export function saveDoc(dir, { text, name, kind = 'text', source = '' }) {
   if (existsSync(p)) {
     try {
       const old = JSON.parse(readFileSync(p, 'utf8'))
-      atomicWrite(p, JSON.stringify({ ...old, ...meta }))
-      return { docId: id, chars: old.text.length, pages: Math.max(1, Math.ceil(old.text.length / DOC_CHUNK)), existed: true }
+      atomicWrite(p, JSON.stringify({ ...old, ...meta, ...(pages ? { pages } : {}) }))
+      return { docId: id, chars: old.text.length, pages: pages || Math.max(1, Math.ceil(old.text.length / DOC_CHUNK)), existed: true }
     } catch {}
   }
-  const doc = { ...meta, text: full, chars: full.length, createdAt: new Date().toISOString() }
+  const doc = { ...meta, text: full, chars: full.length, ...(pages ? { pages } : {}), createdAt: new Date().toISOString() }
   atomicWrite(p, JSON.stringify(doc))
-  return { docId: id, chars: full.length, pages: Math.max(1, Math.ceil(full.length / DOC_CHUNK)), existed: false }
+  return { docId: id, chars: full.length, pages: pages || Math.max(1, Math.ceil(full.length / DOC_CHUNK)), existed: false }
 }
 
 // 读文档（先看新库，再看老的 explore-docs，读到旧文档时顺手迁入新库）

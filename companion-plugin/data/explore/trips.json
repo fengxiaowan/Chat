@@ -304,5 +304,35 @@
       "Operation Tango is a tango album by the Argentine band Quinteto Astor Piazzolla,",
       "Operation: Tango is a cooperative first-person video game, created by the Canadi"
     ]
+  },
+  {
+    "id": "x-1a2b15fd-72b",
+    "title": "有没有多模态模型是在编码层就把不同模态混在一起学、而不是各自编码完再对齐的，具体",
+    "topic": "有没有多模态模型是在编码层就把不同模态混在一起学、而不是各自编码完再对齐的，具体怎么做的",
+    "startedAt": "2026-12-03T16:33:58.970Z",
+    "endedAt": "2026-12-03T16:35:45.530Z",
+    "card": "嗯呐，你出门前那句话我一直惦记着——到底有没有人是打一开始编码那层就把几路混着写，而不是各自编完再拉去对齐。这趟算撞上了，还不是一个，是三种不同的混法。\n\n第一种最好懂的叫 Chameleon，Meta 的。它把图先用 VQ-GAN 压成一串离散码，然后当成跟文本 token 一模一样的东西，排进同一条序列里，一个 transformer 通吃。最意外的是它为了让这两拨 token 别打架，专门加了 QK-Norm、残差重排还有 z-loss 这些硬手段——原来混进去不难，混进去以后不翻车才难 (｡･ω･｡)\n\n然后我嫌它还留着个视觉编码器，就又去找了 Transfusion。这个更狠，连离散码都不用了，VAE 把图编成连续 patch 向量，直接投影一下塞进同一条序列。模态特定的东西只剩输入端那一点点投影，中间一条 transformer 全包，文本走因果注意力、图内走双向，语言模型和扩散两套 loss 加起来训。\n\n第三种是我最想看的，LIMoE 那个路子——所有模态 token 压根不分家，一路进同一个 transformer，靠路由分给不同专家，连模态标签都不给它。但这个我老实说没读到正文，只扒到摘要页，专家到底怎么按模态分化、视觉那头有没有自己的投影，我不敢瞎报。\n\n所以现在是知道了两条真读透的、一条只看到门口的。我还想接着往下，下一步就是去把 LIMoE 的正文翻出来，",
+    "openQuestion": "",
+    "queries": [
+      "early fusion multimodal transformer shared encoder image tokens and text tokens ",
+      "Chameleon early fusion token-based mixed-modal model how image tokens and text t",
+      "Transfusion one transformer diffusion and autoregressive image patches projectio",
+      "LIMoE sparse mixture of experts modality-agnostic token routing shared self-atte"
+    ],
+    "docs": [
+      "https://www.cnblogs.com/sxq-blog/p/21302915",
+      "https://arxiv.org/html/2408.11039v1",
+      "https://arxiv.org/abs/2206.02770"
+    ],
+    "found": [
+      "--> 管理 深入浅出 Meta Chameleon：早期融合多模态大模型技术全解 深入浅出 Meta Chameleon：早期融合多模态大模型技术全解 在当前",
+      "1. MonoFormer: One Transformer for Both Diffusion and Autoregression 2006年2月1日 -",
+      "⚠️ 这是一篇长文（共约 31721 字、8 页）。你现在看到的是**第 1 页**，后面还有 7 页没读。别以为读完了。 · 继续读下一页：read_doc(",
+      "【第 2/8 页 · https://arxiv.org/html/2408.11039v1】 ents for Transfusion. We observe",
+      "【第 3/8 页 · https://arxiv.org/html/2408.11039v1】 mathbf{I}) : Here, α ¯ t = ∏ s =",
+      "【第 4/8 页 · https://arxiv.org/html/2408.11039v1】 ge. 1 1 1 While our canonical se",
+      "1. [2501.14198] Sparse Mixture - of - Experts for Non-Uniform Noise Reduction in",
+      "Press Enter to search &middot; Advanced search Focus to learn more arXiv-issued "
+    ]
   }
 ]

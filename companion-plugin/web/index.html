@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>闲聊</title>
-<link rel="stylesheet" href="/liao/style.css?v=20261201explore17">
+<link rel="stylesheet" href="/liao/style.css?v=20261203files1">
 </head>
 <body>
 <div class="companion-layout" id="companion-layout">
@@ -15,6 +15,7 @@
       <button class="mode-tab" data-mode="album" title="相册">📷 相册</button>
       <button class="mode-tab" data-mode="map" title="散步纸">🗺 散步纸</button>
       <button class="mode-tab" data-mode="explore" title="探索">🌱 探索</button>
+      <button class="mode-tab" data-mode="shelf" title="书架">📚 书架</button>
 
       <!-- 收纳：不常用的模块收进这里 -->
       <div class="mode-more" id="mode-more">
@@ -155,6 +156,31 @@
       <div class="explore-section-title">这几次出门</div>
       <div id="explore-history" class="explore-history"></div>
     </section>
+
+    <section id="shelf-shell" class="shelf-shell" aria-label="书架" hidden>
+      <div class="shelf-head">
+        <span class="shelf-title">书架</span>
+        <span id="shelf-status" class="shelf-status"></span>
+        <button id="shelf-add" class="shelf-btn" title="把文件放上书架">＋</button>
+      </div>
+      <div id="shelf-list" class="shelf-list"></div>
+      <input id="shelf-file" type="file" hidden
+             accept=".pdf,.doc,.docx,.docm,.rtf,.odt,.mht,.mhtml,.txt,.md,.markdown,.csv,.json,.html,.htm">
+      <div id="shelf-desk" class="shelf-desk" hidden>
+        <div class="desk-head">
+          <span id="desk-title" class="desk-title">书桌</span>
+          <span id="desk-progress" class="desk-progress"></span>
+          <button id="desk-close" class="shelf-btn" title="把书放回书架">✕</button>
+        </div>
+        <div id="desk-text" class="desk-text"></div>
+        <div id="desk-images" class="desk-images"></div>
+        <div class="desk-actions">
+          <button id="desk-chat" class="shelf-go">跟她一起读这段</button>
+          <button id="desk-note" class="shelf-ghost">记下她的想法</button>
+          <button id="desk-next" class="shelf-ghost">读下一段</button>
+        </div>
+      </div>
+    </section>
   </aside>
 
   <div class="split-bar" id="split-bar" aria-hidden="true"></div>
@@ -194,8 +220,9 @@
         <button id="preview-x" class="preview-x" title="移除">✕</button>
       </div>
       <div class="compose">
-        <button id="pic" class="pic" title="发图片">🖼</button>
-        <input id="file" type="file" accept="image/*" multiple hidden>
+        <button id="attach" class="pic" title="添加图片或文件">📎</button>
+        <input id="attach-file" type="file" multiple hidden
+               accept="image/*,.pdf,.doc,.docx,.docm,.rtf,.odt,.mht,.mhtml,.htm,.html,.txt,.md,.markdown,.csv,.tsv,.json,.js,.ts,.py,.c,.cpp,.java,.go,.rs,.css,.xml,.yaml,.yml,.log,.srt,.vtt">
         <textarea id="input" rows="1" placeholder="说点什么…" autocomplete="off"></textarea>
         <button id="send" class="send">发送</button>
         <button id="del-confirm" class="send del-confirm" hidden>确定删除</button>
@@ -299,8 +326,8 @@
 <link rel="stylesheet" href="/liao/vendor/maplibre-gl.css">
 <script src="/liao/vendor/maplibre-gl.js?v=20261127fog2"></script>
 <script src="/liao/walkmap.js?v=20261130explore"></script>
-<script src="/liao/explore.js?v=20261201explore17"></script>
-<script src="/liao/app.js?v=20261201explore17"></script>
+<script src="/liao/explore.js?v=20261203files1"></script>
+<script src="/liao/app.js?v=20261203files1"></script>
 <script>
   // 华为浏览器切回时可能回收页面进程；缓存页面壳，恢复后先把本地对话画出来。
   if ('serviceWorker' in navigator) {

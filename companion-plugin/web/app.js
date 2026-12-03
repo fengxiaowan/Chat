@@ -620,6 +620,7 @@
     const albumShell = $('album-shell');
     const mapShell = $('map-shell');
     const exploreShell = $('explore-shell');
+    const shelfShell = $('shelf-shell');
     // 隐藏的模块必须同时加 hidden 属性和内联 display:none：
     // 光加属性时，别的规则里的 display:flex 会把 .explore-shell 顶出来，
     // 结果侧栏两个模块叠着显示、互相挤压。取消时清掉内联样式，交回 CSS。
@@ -627,6 +628,8 @@
     const showExplore = mode === 'explore'
     if (mapShell) { mapShell.hidden = !showMap; mapShell.style.display = showMap ? '' : 'none' }
     if (exploreShell) { exploreShell.hidden = !showExplore; exploreShell.style.display = showExplore ? '' : 'none' }
+    const showShelf = mode === 'shelf'
+    if (shelfShell) { shelfShell.hidden = !showShelf; shelfShell.style.display = showShelf ? '' : 'none' }
     if (avatarShell) avatarShell.hidden = mode !== 'avatar';
     if (gameShell) gameShell.hidden = mode !== 'game' && mode !== 'gomoku';
     if (memoShell) memoShell.hidden = mode !== 'memo';
@@ -662,6 +665,11 @@
     if (mode === 'explore') {
       localStorage.setItem('companion.panelMode.v1', mode);
       try { window.Explore && window.Explore.activate() } catch {}
+      return;
+    }
+    if (mode === 'shelf') {
+      localStorage.setItem('companion.panelMode.v1', mode);
+      loadShelf();
       return;
     }
     const kind = mode === 'gomoku' ? 'gomoku' : 'tictactoe';
@@ -775,7 +783,7 @@
       confirm: $('del-confirm'),
       send: $('send'),
       input,
-      pic: $('pic'),
+      pic: $('attach'),
       toggle: $('del-toggle'),
     }
   }
@@ -2761,15 +2769,17 @@
       const old = list.querySelector('.page-request-row[data-ts="' + ts + '"]')
       if (old) { const nr = buildPageRequestCard(S.history[i]); old.replaceWith(nr) }
     }
-    // 作为用户消息发给她。关键：聊天没有翻文档工具，模型只能看到消息本身，
-    // 所以必须把正文直接带进这条消息里，她才能真正读到（跟探索里贴正文不同）。
-    // 控制在 9000 字以内，太长就截断并说明，避免把上下文挤爆。
-    const clipped = text.length > 9000 ? text.slice(0, 9000) + '\n……（后面太长先截断了，需要的话我再贴）' : text
-    const bubbleText = '我把你要的那页贴过来了' + (note ? '（' + note + '）' : '') + '，你接着读：\n\n' + clipped
+    // 关键改动：正文只进文档库，聊天里只留一条轻量引用（不进历史、不占上下文）。
+    // 她需要细节时，由服务端按需注入「摘要 + 相关片段」。
+    const docName = (url ? (() => { try { const u = new URL(url); return decodeURIComponent((u.pathname.split('/').filter(Boolean).pop() || u.hostname)) } catch { return url } })() : '') || note || '贴来的正文'
+    // 如果输入框里还有话，作为附言一起发；否则只发引用
+    const extra = input.value.trim()
+    input.value = ''
+    autosize()
+    const bubbleText = (extra ? extra + '\n' : '') + '（文件《' + docName + '》，约 ' + text.length + ' 字）'
     const userTs = Date.now()
-    // 历史里存全文（模型读得到）；气泡上只显示简短预览 + 可展开，不然 9000 字会把聊天撑爆
-    S.history.push({ role: 'user', content: bubbleText, ts: userTs, meta: { pasted: true } })
-    const rowEl = makeBubble('user', bubbleText, undefined, { pasted: true }, userTs)
+    S.history.push({ role: 'user', content: bubbleText, ts: userTs, meta: { docRef: { docId: docId || '', name: docName, chars: text.length } } })
+    const rowEl = makeBubble('user', bubbleText, undefined, { docRef: { docId: docId || '', name: docName, chars: text.length } }, userTs)
     if (rowEl) { list.appendChild(rowEl); scrollBottom() }
     if (!S.title) S.title = titleOf(S.history)
     scheduleSave(300)
@@ -2781,6 +2791,174 @@
   }
 
   // 从聊天卡片发起探索：切到探索页签，让用户能看到进度，再开始
+  // ---------- 书架 / 书桌 ----------
+  const SH = { books: [], active: null, book: null, unit: null }
+
+  async function shelfApi(action, extra = {}) {
+    const r = await fetch(BASE + '/shelf', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action, ...extra }),
+    })
+    return r.json()
+  }
+
+  function shelfStatus(t) { const el = $('shelf-status'); if (el) el.textContent = t || '' }
+
+  async function loadShelf() {
+    try {
+      const r = await fetch(BASE + '/shelf/list', { cache: 'no-store' }).catch(() => null)
+      // 列表走 GET，这里用 POST 的 list 兜底
+      const d = r && r.ok ? await r.json() : await shelfApi('list').catch(() => ({}))
+      SH.books = (d && d.books) || []
+    } catch { SH.books = [] }
+    renderShelf()
+  }
+
+  function renderShelf() {
+    const list = $('shelf-list')
+    if (!list) return
+    list.innerHTML = ''
+    if (!SH.books.length) {
+      const p = document.createElement('p')
+      p.className = 'shelf-empty'
+      p.textContent = '书架是空的。点右上角 ＋ 放一本书上来。'
+      list.appendChild(p)
+      $('shelf-desk').hidden = true
+      return
+    }
+    SH.books.forEach((b) => {
+      const card = document.createElement('div')
+      card.className = 'shelf-book'
+      const name = document.createElement('div')
+      name.className = 'shelf-book-name'
+      name.textContent = '📚 ' + b.name
+      const meta = document.createElement('div')
+      meta.className = 'shelf-book-meta'
+      const pct = b.units ? Math.round(100 * Math.min(b.cursor, b.units) / b.units) : 0
+      meta.textContent = `${b.units} 段 · 读到 ${Math.min(b.cursor + (b.finished ? 0 : 1), b.units)}/${b.units} · 笔记 ${b.notes}` + (b.finished ? ' · 已读完' : ` · ${pct}%`)
+      const actions = document.createElement('div')
+      actions.className = 'shelf-book-actions'
+      const open = document.createElement('button')
+      open.className = 'shelf-go'
+      open.textContent = '放上书桌'
+      open.addEventListener('click', () => openBook(b.id))
+      const del = document.createElement('button')
+      del.className = 'shelf-ghost'
+      del.textContent = '移出'
+      del.addEventListener('click', async () => {
+        if (!confirm('把《' + b.name + '》移出书架？进度和笔记会一起没了。')) return
+        await shelfApi('remove', { id: b.id })
+        loadShelf()
+      })
+      actions.appendChild(open)
+      actions.appendChild(del)
+      card.appendChild(name)
+      card.appendChild(meta)
+      card.appendChild(actions)
+      list.appendChild(card)
+    })
+  }
+
+  async function addShelfFile(file) {
+    if (!file) return
+    shelfStatus('解析文件…')
+    try {
+      const buf = await file.arrayBuffer()
+      const bytes = new Uint8Array(buf)
+      let bin = ''
+      const CH = 0x8000
+      for (let i = 0; i < bytes.length; i += CH) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + CH))
+      const doc = await (await fetch(BASE + '/doc', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: file.name, fileBase64: btoa(bin), mime: file.type || '' }),
+      })).json()
+      if (!doc || !doc.docId) { shelfStatus(doc && doc.error ? doc.error : '文件打不开'); return }
+      const r = await shelfApi('add', { docId: doc.docId })
+      shelfStatus(r.ok ? '已经放上书架了' : (r.error || '放不上去'))
+      await loadShelf()
+    } catch (e) {
+      shelfStatus('处理失败')
+    }
+  }
+
+  async function openBook(id) {
+    const r = await shelfApi('open', { id })
+    if (!r.ok) { shelfStatus(r.error || '打不开'); return }
+    await refreshDesk()
+  }
+
+  async function refreshDesk() {
+    const r = await shelfApi('read', {})
+    if (!r.ok || !r.unit || !r.book) { $('shelf-desk').hidden = true; return }
+    SH.book = r.book
+    SH.unit = r.unit
+    const desk = $('shelf-desk')
+    desk.hidden = false
+    $('desk-title').textContent = '📖 ' + r.book.name
+    $('desk-progress').textContent = `第 ${r.unit.index + 1}/${r.unit.total} 段 · 本段 ${r.unit.text.length} 字 · ${r.unit.images.length} 张图`
+    const textEl = $('desk-text')
+    textEl.textContent = r.unit.text.slice(0, 1200) + (r.unit.text.length > 1200 ? ' …（这段还有更多，跟她一起读时她会拿到完整的）' : '')
+    const imgs = $('desk-images')
+    imgs.innerHTML = ''
+    r.unit.images.slice(0, 6).forEach((u) => {
+      const im = document.createElement('img')
+      im.src = u
+      im.loading = 'lazy'
+      imgs.appendChild(im)
+    })
+  }
+
+  function readCurrentWithHer() {
+    if (!SH.unit) return
+    // 切回聊天，发一句“一起读”，服务端会用书桌当前单元注入
+    const tab = document.querySelector('.mode-tab[data-mode="gomoku"]')
+    if (tab) tab.click()
+    setTimeout(() => {
+      input.value = '这一段我们一起读，你先说说你最有感觉的地方'
+      autosize()
+      input.focus()
+    }, 120)
+  }
+
+  async function deskNext() {
+    if (!SH.book) return
+    await shelfApi('next', { id: SH.book.id })
+    await refreshDesk()
+    await loadShelf()
+  }
+
+  async function deskNote() {
+    if (!SH.book) return
+    const text = prompt('记一条你/她读书时的想法（会留在书上，下次接着读还能顺着想起）：')
+    if (!text || !text.trim()) return
+    await shelfApi('note', { id: SH.book.id, text: text.trim() })
+    shelfStatus('记下了')
+  }
+
+  const shelfAdd = $('shelf-add')
+  if (shelfAdd) shelfAdd.addEventListener('click', () => $('shelf-file').click())
+  const shelfFile = $('shelf-file')
+  if (shelfFile) shelfFile.addEventListener('change', async () => {
+    const f = shelfFile.files && shelfFile.files[0]
+    shelfFile.value = ''
+    await addShelfFile(f)
+  })
+  const deskClose = $('desk-close')
+  if (deskClose) deskClose.addEventListener('click', async () => {
+    await shelfApi('close', {})
+    $('shelf-desk').hidden = true
+    SH.book = null; SH.unit = null
+    shelfStatus('书放回书架了')
+  })
+  const deskChat = $('desk-chat')
+  if (deskChat) deskChat.addEventListener('click', readCurrentWithHer)
+  const deskNextBtn = $('desk-next')
+  if (deskNextBtn) deskNextBtn.addEventListener('click', deskNext)
+  const deskNoteBtn = $('desk-note')
+  if (deskNoteBtn) deskNoteBtn.addEventListener('click', deskNote)
+
   function runExploreFromChat(topic) {
     const tab = document.querySelector('.mode-tab[data-mode="explore"]')
     if (tab) tab.click()
@@ -2977,8 +3155,9 @@
     }
   }
 
-  // ---------- 发图片（支持多张）----------
+  // ---------- 附件（图片 + 文件，统一暂存，发送时才真正发出）----------
   let pendingImages = [];
+  let pendingDocs = [];   // [{docId,name,chars,pages}]
   function compressImage(file) {
     return new Promise((resolve) => {
       const reader = new FileReader();
@@ -3007,7 +3186,7 @@
     const box = $('preview');
     if (!box) return;
     box.innerHTML = '';
-    if (!pendingImages.length) { box.hidden = true; return; }
+    if (!pendingImages.length && !pendingDocs.length) { box.hidden = true; return; }
     box.hidden = false;
     pendingImages.forEach((url, i) => {
       const item = document.createElement('div');
@@ -3022,20 +3201,76 @@
       item.appendChild(x);
       box.appendChild(item);
     });
+    // 文件引用条：和图片一样暂存在输入框上方，发送时才真正发出去
+    pendingDocs.forEach((d, i) => {
+      const item = document.createElement('div');
+      item.className = 'preview-item doc-chip';
+      const label = document.createElement('div');
+      label.className = 'doc-chip-name';
+      label.textContent = '📄 ' + String(d.name || '文件').slice(0, 40);
+      const sub = document.createElement('div');
+      sub.className = 'doc-chip-sub';
+      sub.textContent = (d.pages ? d.pages + ' 页 · ' : '') + (d.chars || 0) + ' 字';
+      const x = document.createElement('button');
+      x.className = 'preview-x';
+      x.textContent = '✕';
+      x.addEventListener('click', () => { pendingDocs.splice(i, 1); renderPreviews(); });
+      item.appendChild(label);
+      item.appendChild(sub);
+      item.appendChild(x);
+      box.appendChild(item);
+    });
   }
-  async function addFiles(files) {
-    const list = Array.from(files || []).filter((f) => f && f.type && f.type.startsWith('image/')).slice(0, 9);
+  // 统一添加：图片走压缩预览，其他走文档解析，都先暂存
+  async function addAttachments(files) {
+    const list = Array.from(files || []).slice(0, 10);
     for (const f of list) {
-      const d = await compressImage(f);
-      if (d) pendingImages.push(d);
+      if (!f) continue;
+      if (f.type && f.type.startsWith('image/')) {
+        const d = await compressImage(f);
+        if (d) pendingImages.push(d);
+      } else {
+        const d = await uploadDocToStore(f);
+        if (d) pendingDocs.push(d);
+      }
     }
     renderPreviews();
   }
-  $('pic').addEventListener('click', () => $('file').click());
-  $('file').addEventListener('change', async () => {
-    await addFiles($('file').files);
-    $('file').value = '';
+
+  // 上传 → 后端统一解析（docx/doc/pdf/mht/txt...）→ 存文档库，返回引用信息
+  async function uploadDocToStore(file) {
+    if (!file) return null;
+    if (file.size > 40 * 1024 * 1024) { setStatus('文件太大（上限 40MB）', false); return null; }
+    setStatus('读取文件…', false);
+    try {
+      const buf = await file.arrayBuffer();
+      const bytes = new Uint8Array(buf);
+      let bin = '';
+      const CH = 0x8000;
+      for (let i = 0; i < bytes.length; i += CH) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + CH));
+      const b64 = btoa(bin);
+      const r = await fetch(BASE + '/doc', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: file.name, fileBase64: b64, mime: file.type || '' }),
+      });
+      const d = await r.json();
+      setStatus('', false);
+      if (!r.ok) { setStatus((d && d.error) || '文件没读进来', false); return null; }
+      return { docId: d.docId, name: d.name || file.name, chars: d.chars || 0, pages: d.pages || 1 };
+    } catch (e) {
+      setStatus('文件上传失败', false);
+      return null;
+    }
+  }
+  const attachBtn = $('attach');
+  if (attachBtn) attachBtn.addEventListener('click', () => $('attach-file').click());
+  const attachFile = $('attach-file');
+  if (attachFile) attachFile.addEventListener('change', async () => {
+    await addAttachments(attachFile.files);
+    attachFile.value = '';
   });
+
 
   // 粘贴图片（电脑上 Ctrl+V）
   document.addEventListener('paste', (e) => {
@@ -3048,7 +3283,7 @@
         if (f) files.push(f);
       }
     }
-    if (files.length) { e.preventDefault(); addFiles(files); }
+    if (files.length) { e.preventDefault(); addAttachments(files); }
   });
 
   // 拖拽图片到页面任意位置
@@ -3057,37 +3292,85 @@
   });
   document.body.addEventListener('drop', async (e) => {
     e.preventDefault();
-    if (e.dataTransfer && e.dataTransfer.files) await addFiles(e.dataTransfer.files);
+    if (e.dataTransfer && e.dataTransfer.files) await addAttachments(e.dataTransfer.files);
   });
 
   // ---------- 发送 ----------
   async function send() {
-    const text = input.value.trim();
+    let text = input.value.trim();
     const images = pendingImages.slice();
+    const docs = pendingDocs.slice();
     const quoteText = pendingQuote ? pendingQuote.text : '';
     const quoteTs = pendingQuote ? pendingQuote.ts : '';
-    if (!text && !images.length && !quoteText) return;
+    if (!text && !images.length && !docs.length && !quoteText) return;
+
+    // 超长纯文本：先问一句要不要当文档读（只有「不附图片、不附文件」时才问）
+    const BIG_TEXT_LIMIT = Number(localStorage.getItem('companion.bigTextLimit') || 2500)
+    if (text.length >= BIG_TEXT_LIMIT && !images.length && !docs.length) {
+      const asDoc = confirm('这段有 ' + text.length + ' 字，比较长。\n\n要把她当“文档”读吗？\n· 确定：存成文档，聊天里只留引用（不占聊天记录）\n· 取消：照常发进聊天记录')
+      if (asDoc) {
+        setStatus('存文档…', false)
+        try {
+          const r = await fetch(BASE + '/doc', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name: '一大段文字 ' + new Date().toLocaleString('zh-CN'), text, kind: 'text' }),
+          })
+          const d = await r.json()
+          setStatus('', false)
+          if (r.ok && d && d.docId) {
+            input.value = ''
+            autosize()
+            pendingDocs.push({ docId: d.docId, name: d.name || '一大段文字', chars: d.chars || text.length, pages: d.pages || 1 })
+            // 立刻发送（只带这一份文档）
+            await sendPending({ text: '', images: [], docs: pendingDocs.slice(), quoteText: '', quoteTs: '' })
+            return
+          }
+          setStatus((d && d.error) || '存文档失败，照常发送', false)
+        } catch {
+          setStatus('存文档失败，照常发送', false)
+        }
+      }
+    }
+
+    await sendPending({ text, images, docs, quoteText, quoteTs })
+  }
+
+  // 真正的发送：把「图片 + 文件引用 + 文本」合成一条消息，一起发给她
+  async function sendPending({ text, images, docs, quoteText, quoteTs }) {
     unlockAudio();
     input.value = '';
     autosize();
-    const bubbleText = quoteText
+    let bubbleText = quoteText
       ? (text ? text : '')
       : text;
+    // 文件引用：正文不进历史，只在气泡上给一条引用条
+    let docMeta = null
+    if (docs && docs.length) {
+      const first = docs[0]
+      docMeta = { docId: first.docId, name: first.name, chars: first.chars, pages: first.pages }
+      const label = `📄 《${first.name}》` + (first.pages ? `（${first.pages} 页` : '（') + (first.chars ? ` · ${first.chars} 字）` : '）')
+      if (docs.length > 1) {
+        docMeta.docs = docs
+      }
+      // 她看到的文本里带一句“我甩了文件”，正文仍靠服务端注入
+      bubbleText = (bubbleText ? bubbleText + '\n' : '') + '（甩来文件：' + label.replace(/^📄 /, '') + '）'
+    }
     // 先定时间戳：DOM 用它标记（骰子按钮靠它定位），历史和气泡也用同一个值
     const userTs = Date.now();
-    if (images.length) {
-      addBubble('user', bubbleText, images, quoteText ? { quote: quoteText, quoteTs } : undefined, userTs);
-    } else {
-      addBubble('user', bubbleText, undefined, quoteText ? { quote: quoteText, quoteTs } : undefined, userTs);
-    }
+    const meta = {}
+    if (quoteText) { meta.quote = quoteText; meta.quoteTs = quoteTs }
+    if (docMeta) meta.docRef = docMeta
+    addBubble('user', bubbleText, images.length ? images : undefined, Object.keys(meta).length ? meta : undefined, userTs);
     // 引用：content 存用户的文字，meta.quote 存被引用原文
     S.history.push({
       role: 'user',
       content: bubbleText || '（引用）',
       ts: userTs,
-      ...(quoteText ? { meta: { quote: quoteText, quoteTs } } : {}),
+      ...(Object.keys(meta).length ? { meta } : {}),
     });
     pendingImages = [];
+    pendingDocs = [];
     pendingQuote = null;
     renderQuotePreview();
     renderPreviews();
@@ -3111,7 +3394,7 @@
     }
     saveRound()
     renderRegenBtns()
-    runTurn(bubbleText, false, images);
+    runTurn(bubbleText, false, images, docMeta ? { docs } : {});
   }
 
   async function runTurn(text, isRetry, images, opts = {}) {
@@ -3172,6 +3455,10 @@
         payload.drawingImage = exportDrawImage();
       }
       if (images && images.length) payload.images = images;
+      // 文件引用：把本次附带的文件带上（服务端只用它们注入摘要/片段，不进历史）
+      if (opts && Array.isArray(opts.docs) && opts.docs.length) {
+        payload.docs = opts.docs.map((d) => ({ docId: d.docId, name: d.name, chars: d.chars, pages: d.pages }))
+      }
       const resp = await fetch(BASE + '/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

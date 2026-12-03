@@ -910,9 +910,31 @@ footer {
 .compose { display: flex; gap: 8px; align-items: flex-end; }
 .pic {
   border: 0; background: transparent; font-size: 20px; line-height: 1;
-  padding: 6px 4px; cursor: pointer; opacity: .7;
+  padding: 6px 3px; cursor: pointer; opacity: .7; flex: 0 0 auto;
 }
 .preview { display: flex; flex-wrap: wrap; gap: 8px; }
+.doc-chip {
+  position: relative;
+  min-width: 160px;
+  max-width: 240px;
+  padding: 8px 30px 8px 10px;
+  background: #fffdf8;
+  border: 1px solid #e6dfcf;
+  border-radius: 8px;
+  font-size: 12px;
+  color: #444;
+}
+.doc-chip-name {
+  font-weight: 600;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.doc-chip-sub {
+  margin-top: 2px;
+  color: #999;
+  font-size: 11px;
+}
 .quote-preview {
   position: relative;
   display: flex;
@@ -1305,3 +1327,24 @@ footer {
     font-size: 13px;
   }
 }
+.shelf-shell { display: flex; flex-direction: column; gap: 10px; padding: 12px; overflow: auto; height: 100%; box-sizing: border-box; }
+.shelf-head { display: flex; align-items: center; gap: 8px; }
+.shelf-title { font-weight: 600; font-size: 15px; }
+.shelf-status { flex: 1; font-size: 12px; color: #999; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.shelf-btn { border: 0; background: transparent; font-size: 16px; cursor: pointer; opacity: .7; }
+.shelf-list { display: flex; flex-direction: column; gap: 8px; }
+.shelf-empty { color: #999; font-size: 13px; line-height: 1.6; }
+.shelf-book { background: #fffdf8; border: 1px solid #e6dfcf; border-radius: 10px; padding: 10px 12px; }
+.shelf-book-name { font-size: 14px; font-weight: 600; word-break: break-all; }
+.shelf-book-meta { margin-top: 4px; font-size: 12px; color: #888; }
+.shelf-book-actions { margin-top: 8px; display: flex; gap: 8px; }
+.shelf-go { border: 0; border-radius: 8px; background: #07c160; color: #fff; font-size: 13px; padding: 6px 12px; cursor: pointer; }
+.shelf-ghost { border: 1px solid #e6dfcf; border-radius: 8px; background: #fff; color: #666; font-size: 13px; padding: 6px 12px; cursor: pointer; }
+.shelf-desk { border-top: 1px solid #eee2cc; padding-top: 10px; display: flex; flex-direction: column; gap: 8px; }
+.desk-head { display: flex; align-items: center; gap: 8px; }
+.desk-title { font-weight: 600; font-size: 14px; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.desk-progress { font-size: 12px; color: #999; }
+.desk-text { font-size: 13px; line-height: 1.75; color: #444; white-space: pre-wrap; max-height: 320px; overflow: auto; background: #fffdf8; border-radius: 8px; padding: 10px; }
+.desk-images { display: flex; flex-wrap: wrap; gap: 6px; }
+.desk-images img { width: 96px; height: 96px; object-fit: cover; border-radius: 6px; border: 1px solid #e6dfcf; }
+.desk-actions { display: flex; flex-wrap: wrap; gap: 8px; }

@@ -1,5 +1,6 @@
 import {
   existsSync,
+  mkdtempSync,
   mkdirSync,
   readFileSync,
   readdirSync,
@@ -11,6 +12,8 @@ import {
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import {
   createSession, readSession, readJournal, listSessions, readQuestions,
   runExplore, reportFromJournal, recoverInterrupted, DEFAULT_BUDGET, saveSession, readTrips,
@@ -18,6 +21,8 @@ import {
 } from './explore.js'
 import { TOOLS as EXPLORE_TOOLS, savePastedDoc } from './explore-tools.js'
 import * as THREAD_STORE from './thread-store.js'
+import * as DOC_STORE from './doc-store.js'
+import * as SHELF_STORE from './shelf-store.js'
 
 export const inject = ['webServer', 'llm', 'agentDefaultModel']
 
@@ -31,6 +36,10 @@ const THREADS_URL = new URL('./threads/', DATA_URL)
 const THREADS_DIR = fileURLToPath(THREADS_URL)
 const CURRENT_URL = new URL('current.json', DATA_URL)
 const MEMORY_URL = new URL('./memory/', DATA_URL)
+const DOCS_DIR = fileURLToPath(new URL('./docs/', DATA_URL))
+const EXPLORE_DOCS_DIR = fileURLToPath(new URL('./explore-docs/', DATA_URL))
+const SHELF_DIR = fileURLToPath(new URL('./shelf/', DATA_URL))
+const SHELF_STATE_URL = new URL('shelf-state.json', DATA_URL)
 const EPISODES_URL = new URL('episodes.json', MEMORY_URL)
 const STATE_URL = new URL('state.json', MEMORY_URL)
 const FACTS_URL = new URL('facts.json', MEMORY_URL)
@@ -85,6 +94,11 @@ const DEFAULT_TUNE = {
   historyTurns: 26,
   bubbleSoft: 24,
   bubbleHard: 38,
+  // 分层上下文：近景看最近多少「轮」（对方一句话=一轮，含她随后的回应）
+  windowUserTurns: 15,
+  // 更早的「对方说的话」速览：列多少轮、每条截多少字
+  reelUserTurns: 40,
+  reelChar: 32,
 }
 
 const MAX_STORED_MESSAGES = 4000
@@ -1400,6 +1414,16 @@ function buildSystem(notes, recallText, backText, factsText, history, opts = {})
   if (factsText) out += `\n\n${factsText}`
   if (recallText) out += `\n\n【下面是之前聊到、可能相关的旧事，自然就带一句，别生硬提】\n${recallText}`
   if (backText) out += `\n\n${backText}`
+  // 更早的「对方说的话」速览：让「刚聊过什么」始终隐约在，专治捡话头/非关键词的回头问。
+  // 明确要求：别主动念，对方没问就别提；对得上就自然接。
+  if (opts.reelText) {
+    out += `\n\n【再往前几天，对方跟你聊过这些（只是你自己心里有个数，对方不提就别主动提；对方说到相关的，你能顺着接上就行）】\n${opts.reelText}`
+  }
+  // 对方甩过来的文档：只给她「摘要 + 相关的一小段」，全文不在历史里。
+  // 明确告诉她这只是预览，不要假装读完整篇。
+  if (opts.docText) {
+    out += `\n\n${opts.docText}`
+  }
   // 汇报模式：这是你散步回来，接着刚才的话讲你看到的东西。不要在这里再写「探索：」提议，
   // 也不要另起话题——就当她本人刚回到家继续说。人格/记忆/事实都保留，所以口吻和平时一致。
   if (opts.forReport) {
@@ -1528,6 +1552,336 @@ function buildTranscript(history) {
   return lines.join('\n')
 }
 
+// ---------- 分层上下文：按「轮」对齐近景 + 「你说的话」速览 ----------
+// 关键认知：她的回复是碎气泡（一轮 1~6 条，平均 3.36），按「条」切窗口会让她的气泡
+// 挤掉对方的话，且切点可能落在对方两句话之间。所以按「对方发一句话 = 一轮」来分组，
+// 每轮带上她随后的回应 —— 聚焦对方说的话，附近展开她的话。
+
+function clampNum(v, min, max, dflt) {
+  const n = Number(v)
+  if (!Number.isFinite(n)) return dflt
+  return Math.max(min, Math.min(max, Math.floor(n)))
+}
+
+function msgKey(m) {
+  return String((m && m.ts) || '') + '|' + String((m && m.role) || '') + '|' + String((m && m.content) || '')
+}
+
+function buildTurns(msgs) {
+  const turns = []
+  let cur = null
+  for (const m of msgs) {
+    if (!m || typeof m.content !== 'string') continue
+    if (m.role === 'user') {
+      cur = { user: m, assistants: [] }
+      turns.push(cur)
+    } else if (m.role === 'assistant') {
+      if (cur) cur.assistants.push(m)
+    }
+  }
+  return turns
+}
+
+// 文档注入：对方甩来文档后，只给她「摘要 + 与当前话题最相关的一小段」。
+// 全文不在历史里；她每轮看到的都是被裁剪过的必要内容。
+const MAX_DOC_INJECT = 2
+
+function buildDocBlock(docs, query) {
+  const list = (Array.isArray(docs) ? docs : []).slice(-MAX_DOC_INJECT)
+  if (!list.length) return ''
+  const terms = DOC_STORE.extractDocTerms(query, 4)
+  const parts = []
+  for (const ref of list) {
+    const doc = DOC_STORE.loadDoc(DOCS_DIR, EXPLORE_DOCS_DIR, ref && ref.docId)
+    if (!doc) continue
+    const name = String(ref.name || doc.name || '文档').slice(0, 80)
+    const chars = doc.text.length
+    const pages = Math.max(1, Math.ceil(chars / DOC_STORE.DOC_CHUNK))
+    const meta = DOC_STORE.readDocMeta(DOCS_DIR, ref.docId) || {}
+    const summary = String(meta.summary || '').trim() || DOC_STORE.headSummary(doc, 600)
+    let excerpt = ''
+    let where = ''
+    if (terms.length) {
+      const hits = []
+      for (const t of terms) {
+        for (const h of DOC_STORE.findInDocText(doc, t, 2)) hits.push({ ...h, term: t })
+      }
+      if (hits.length) {
+        hits.sort((a, b) => a.page - b.page)
+        const first = hits[0]
+        excerpt = String(first.snippet || '').slice(0, 800)
+        where = `第 ${first.page}/${pages} 页，搜「${first.term}」找到`
+      }
+    }
+    if (!excerpt) {
+      const page = DOC_STORE.docPage(doc, 1)
+      excerpt = String(page.text || '').slice(0, 800)
+      where = `第 1/${pages} 页开头`
+    }
+    parts.push(
+      `【对方甩给你一份文档：《${name}》，约 ${chars} 字 / ${pages} 页】\n` +
+      `（你只看到摘要和一小段，不是全文；别假装读完整篇，拿不准就说没看到那部分。）\n` +
+      (summary ? `摘要/开头：${summary.slice(0, 600)}\n` : '') +
+      `相关片段（${where}）：\n${excerpt}`,
+    )
+  }
+  return parts.join('\n\n')
+}
+
+// 文档里的插图：把前几张图作为图片附件发给模型（她本身会看图）。
+// 文档文字里已经有「〔图 N〕」占位，顺序能对上。
+function collectDocImages(docs, maxImages = 2) {
+  const out = []
+  for (const ref of (Array.isArray(docs) ? docs : []).slice(-MAX_DOC_INJECT)) {
+    if (!ref || !ref.docId) continue
+    const dir = join(DOCS_DIR, String(ref.docId).replace(/[^A-Za-z0-9_-]/g, '') + '.images')
+    let names = []
+    try { names = readdirSync(dir).filter((n) => /\.(png|jpe?g|gif|webp|bmp)$/i.test(n)).sort() } catch { continue }
+    for (const n of names) {
+      if (out.length >= maxImages) return out
+      try {
+        const buf = readFileSync(join(dir, n))
+        const ext = n.split('.').pop().toLowerCase()
+        const mime = ext === 'png' ? 'image/png' : (ext === 'gif' ? 'image/gif' : (ext === 'webp' ? 'image/webp' : 'image/jpeg'))
+        out.push('data:' + mime + ';base64,' + buf.toString('base64'))
+      } catch {}
+    }
+  }
+  return out
+}
+
+// 从最近历史里找对方「刚甩来」的文档引用（meta.docRef），只取最近两条。
+function recentDocRefs(msgs) {
+  const out = []
+  for (let i = (msgs || []).length - 1; i >= 0 && out.length < MAX_DOC_INJECT; i--) {
+    const m = msgs[i]
+    const ref = m && m.meta && m.meta.docRef
+    if (ref && ref.docId) out.push(ref)
+  }
+  return out.reverse()
+}
+
+// 组装本轮给模型的历史：近景（最近 N 轮原文，含对方那句 + 她随后的回应）+ 更早的「对方速览」。
+// 以服务端存档为准（前端只发最近几十条，不够构成 N 轮）。
+export function buildChatContext(clientMsgs, cfg) {
+  const winTurns = clampNum(cfg && cfg.windowUserTurns, 5, 60, 15)
+  const reelTurns = clampNum(cfg && cfg.reelUserTurns, 0, 150, 40)
+  const reelChar = clampNum(cfg && cfg.reelChar, 10, 80, 32)
+
+  // 1) 从存档取最近一段（够覆盖近景 + 速览），过滤墓碑
+  let stored = []
+  try {
+    const pointer = readJsonUrl(CURRENT_URL, null)
+    const curId = pointer && safeId(pointer.threadId)
+    if (curId) {
+      const meta = THREAD_STORE.readThreadMeta(THREADS_DIR, curId)
+      if (meta && Array.isArray(meta.dropped) && meta.dropped.length) {
+        const tomb = new Set(meta.dropped.map((d) => String((d && d.ts) || '') + '|' + String((d && d.content) || '')))
+        stored = THREAD_STORE.readRecentMessages(THREADS_DIR, curId, 800)
+          .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
+          .filter((m) => !tomb.has(String(m.ts || '') + '|' + String(m.content || '')))
+      } else {
+        stored = THREAD_STORE.readRecentMessages(THREADS_DIR, curId, 800)
+          .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
+      }
+    }
+  } catch {}
+
+  // 2) 合并前端带来的、存档里还没有的新消息（尤其是「当前这条」对方发言）
+  const seen = new Set(stored.map(msgKey))
+  for (const m of Array.isArray(clientMsgs) ? clientMsgs : []) {
+    if (!m || (m.role !== 'user' && m.role !== 'assistant') || typeof m.content !== 'string') continue
+    const k = msgKey(m)
+    if (seen.has(k)) continue
+    seen.add(k)
+    stored.push(m)
+  }
+  if (!stored.length) return { history: [], reel: '', olderPool: [] }
+
+  // 3) 按轮分组，取最近 winTurns 轮做近景原文
+  const turns = buildTurns(stored)
+  const win = turns.slice(-winTurns)
+  let history = win.flatMap((t) => [t.user, ...t.assistants].filter(Boolean))
+  const MAXW = 400 // 防御：极个别一轮几十个气泡，别让 transcript 爆掉
+  if (history.length > MAXW) history = history.slice(-MAXW)
+
+  // 4) 更早的轮，只列「对方说的话」，做廉价速览（接话头用）
+  const olderTurns = turns.slice(0, Math.max(0, turns.length - winTurns))
+  const reelArr = olderTurns.slice(-reelTurns)
+  const reel = reelArr
+    .filter((t) => t.user)
+    .map((t) => '· ' + String(t.user.content).replace(/\s+/g, ' ').slice(0, reelChar))
+    .join('\n')
+
+  // 5) 近景之前的消息池（供回指深挖检索，避免和近景重复）
+  const winStartIndex = Math.max(0, stored.length - history.length)
+  const olderPool = stored.slice(0, winStartIndex)
+
+  return { history, reel, olderPool }
+}
+
+// ---------- 智能回指：不是「回忆XX」这种明确指令，但话里在回头接旧话头 ----------
+// 只在命中回指/追问语气时才去理解「这一轮在说什么」，从「对方说过的近两轮」里挑词，
+// 并且只在更早存档里真能搜到才用（防串味）。挑不出可用词就不硬搜。
+const AUTO_RECALL_CUE = /刚才|刚刚|上次|之前|以前|前面|此前|那会儿|那次|那个|那件|那边|我说过|提过|聊过|问过|问的|说的|叫你|让你|还记得|记得|第一个|第二个|第三个|然后呢|还有呢|接着说|继续/
+const HARD_RECALL_CUE = /记不记得|还记得|记得|之前|上次|以前|说过|提过|聊过|讲过|那个啥|什么来着|我们聊过|有印象|印象里|回忆|想起|想一想|想一下|再想/
+
+export function shouldAutoRecall(text) {
+  const s = String(text || '').trim()
+  if (s.length < 2) return false
+  if (/^(嗯|哦|好|哈哈|在吗|晚安|早安|早|拜拜|再见)[。！？!?~～\s]*$/.test(s)) return false
+  return AUTO_RECALL_CUE.test(s)
+}
+
+// 泛词/回指词表：这些即使命中也不能拿去找（否则满屏噪音，如「刚刚」）。
+const GENERIC_TERMS = new Set([
+  '刚刚', '刚才', '上回', '上次', '之前', '以前', '前面', '此前', '那会', '那会儿', '那时', '那时候',
+  '现在', '当前', '当时', '那个', '这个', '这件', '那件', '那边', '这边', '这些', '那些',
+  '两个', '一个', '几个', '第一个', '第二个', '第三个', '第一', '第二', '第三', '俩',
+  '什么', '事情', '东西', '问题', '时候', '地方', '记得', '还记', '想想', '回忆', '说的', '问的',
+  '然后', '接着', '继续', '还有', '一句', '那句', '这句', '一句', '一下', '一点', '有点', '好像',
+  '最开始', '开始', '最初', '起初', '最早', '养', '那只', '这只', '那些', '名字', '叫啥', '叫什', '叫什么',
+])
+
+// 挑词后做「真能搜到、但不是烂大街」的过滤。关键：候选若整串搜不到（常是「最开始养的那只
+// 三花猫」这种粘连词），自动吸附到它在存档里真实存在的「最长子串」（→「三花猫」）。
+// 这样既保留语义，又保证能真搜到；太频繁=泛词则丢弃。
+function snapToHay(t, hay) {
+  if (!t) return ''
+  if (hay.includes(t)) return t
+  for (let len = Math.min(8, t.length - 1); len >= 2; len--) {
+    for (let i = 0; i + len <= t.length; i++) {
+      const s = t.slice(i, i + len)
+      if (!GENERIC_TERMS.has(s) && hay.includes(s)) return s
+    }
+  }
+  return ''
+}
+
+export function sanitizeTerms(cands, hay, minCount = 1, maxCount = 120) {
+  const out = []
+  for (const raw of Array.isArray(cands) ? cands : []) {
+    let t = String(raw || '').trim().slice(0, 16)
+    if (!t || t.length < 2) continue
+    if (GENERIC_TERMS.has(t) || /^\d+$/.test(t)) continue
+    t = snapToHay(t, hay)
+    if (!t || t.length < 2 || GENERIC_TERMS.has(t)) continue
+    const c = hay.split(t).length - 1
+    if (c < minCount || c > maxCount) continue
+    if (!out.includes(t)) out.push(t)
+    if (out.length >= 4) break
+  }
+  return out
+}
+
+// 兜底（不用模型时）：从「当前这句 + 上一句对方的话」抽词，过泛词表 + 频次，再验证命中。
+export function smartRecallTerms(query, prevUserText, olderPool) {
+  const text = [String(query || ''), String(prevUserText || '')].filter(Boolean).join(' ')
+  let terms = []
+  try {
+    terms = extractRecallTerms(text)
+  } catch {}
+  const hay = (Array.isArray(olderPool) ? olderPool : []).map((m) => String((m && m.content) || '')).join('\n')
+  if (!hay) return []
+  // 先试正则抽取的词（快、准），但必须真能搜到、且不是泛词；抽不出能用的就返回空，
+  // 交给上层用模型理解式选词兜底。
+  return sanitizeTerms(terms, hay)
+}
+
+// 把用户这句话按标点/虚词切成 2~5 字的短候选，挑能在存档命中的（兜底，防整词粘连）。
+export function substringCandidates(s) {
+  const clean = String(s || '').replace(/[^\u4e00-\u9fa5a-zA-Z0-9]/g, ' ')
+  const segs = clean.split(/\s+/).filter(Boolean)
+  const out = []
+  for (const seg of segs) {
+    const c = seg.replace(/^(还|记不记得|记得|你|我|以前|之前|最开始|开始|那|只|的|养|叫|什么|名字|吗|呢)+/g, '')
+    // 取 2~5 字的所有子串（去重，长的优先），够用即可
+    for (let len = Math.min(5, c.length); len >= 2; len--) {
+      for (let i = 0; i + len <= c.length; i++) {
+        const t = c.slice(i, i + len)
+        if (!GENERIC_TERMS.has(t) && !out.includes(t)) out.push(t)
+      }
+    }
+  }
+  return out
+}
+
+// 取「存档里真实存在的最长实体子串」：从长到短扫这句话，挑非重叠、能搜到的片段。
+// 这是「搜不到整句/整串」时的兜底，保证选出的词一定命中（如「最开始养的那只三花猫」→「那只三花猫」）。
+export function bestSubstringTerms(s, hay, limit = 3) {
+  const clean = String(s || '').replace(/[^\u4e00-\u9fa5a-zA-Z0-9]/g, '')
+  if (!clean || !hay) return []
+  const chosen = []
+  const used = new Array(clean.length).fill(false)
+  const REJECT = /记不记得|还记得|记得|回忆|之前|上次|以前|刚刚|刚才|最开始|开始|那个|这个|那些|这些|什么|叫什|那只|这只|我们|你们|说过|提过|聊过|问过/
+  for (let len = Math.min(6, clean.length); len >= 2 && chosen.length < limit; len--) {
+    for (let i = 0; i + len <= clean.length; i++) {
+      if (used.slice(i, i + len).some(Boolean)) continue
+      const t = clean.slice(i, i + len)
+      if (GENERIC_TERMS.has(t) || /^\d+$/.test(t)) continue
+      if (REJECT.test(t)) continue
+      if (!/[\u4e00-\u9fa5]/.test(t)) continue // 至少要含中文，别选英文碎片
+      if (!hay.includes(t)) continue
+      chosen.push(t)
+      for (let k = i; k < i + len; k++) used[k] = true
+      if (chosen.length >= limit) break
+    }
+  }
+  return chosen
+}
+
+// 把最近几轮渲染成紧凑文字，交给小模型理解「这轮在回头指什么」。
+function renderRoundSnippet(msgs, turnsBack = 6) {
+  const turns = buildTurns(Array.isArray(msgs) ? msgs : [])
+  const win = turns.slice(-turnsBack)
+  const lines = []
+  for (const t of win) {
+    if (t.user) lines.push('对方：' + String(t.user.content).replace(/\s+/g, ' ').slice(0, 120))
+    for (const a of t.assistants.slice(-3)) lines.push('我：' + String(a.content).replace(/\s+/g, ' ').slice(0, 80))
+  }
+  return lines.join('\n')
+}
+
+// 用便宜模型「理解整轮对话」后决定：要翻旧聊天的话，用哪几个实体词最准。
+// 这是「智能回指」的核心——不是拿整句硬搜，而是先理解再选词；没有明确实体就返回空（不乱搜）。
+async function pickRecallTermsLLM(ctx, roundSnippet) {
+  const sys = `你是一个「检索词选择器」。下面是一个聊天角色最近几轮和对方的对话。\
+对方这一句可能在回头接之前聊过的旧事（比如「那个」「上次说的」「第二个呢」），但没说清是什么。\
+请判断：如果要到更早的聊天记录里去找他指的这件事，应该用哪几个「实体词」去搜最准。\
+实体词 = 人名、作品名、游戏名、地名、专有名词、明确的物品/事件词。\
+规则：\
+- 只输出 JSON 数组，元素是 1~3 个字符串，例如 ["沉星之序"] 或 ["蛊真人","方源"]。\
+- 每个词必须是「会在原话里逐字出现」的实体名，取最短的准确称呼（别把一整句描述塞进来）。\
+- 不要输出「刚刚」「那个」「第二个」这类没有检索价值的词。\
+- 如果这一句没什么可检索的实体（纯情绪、寒暄、或答案就在最近几轮里），输出 []。`
+  let text = ''
+  try {
+    const { provider, model } = extractSelection(tune())
+    for await (const chunk of ctx.llm.stream({
+      provider,
+      model,
+      system: sys,
+      messages: [{ role: 'user', content: [{ type: 'text', text: roundSnippet }] }],
+      temperature: 0.2,
+      maxTokens: 80,
+      reasoningEffort: 'low',
+    })) {
+      if (isText(chunk)) text += chunk.text
+    }
+  } catch {
+    return []
+  }
+  const i = text.indexOf('[')
+  const j = text.lastIndexOf(']')
+  if (i < 0 || j <= i) return []
+  try {
+    const arr = JSON.parse(text.slice(i, j + 1))
+    return Array.isArray(arr) ? arr.map((s) => String(s || '').trim()).filter(Boolean) : []
+  } catch {
+    return []
+  }
+}
+
 function parseJson(text) {
   let t = String(text || '').trim()
   if (t.startsWith('```')) t = t.replace(/^```[a-zA-Z]*\s*/, '').replace(/\s*```$/, '')
@@ -1642,16 +1996,43 @@ function writeFacts(facts) {
 }
 
 // 敏感词条：仅当用户消息里出现该词条的 key 时才展开，平时不注入
-function factsBlockForMessage(msg) {
+export function factsBlockForMessage(msg) {
   const facts = loadFacts()
   if (!facts.length) return ''
   const text = String(msg || '')
+  const qGrams = bigrams(text)
+  // 中文单字也常是关键（「猫」「咪」），二元词抓不到。用「字频」做稀有度判定：
+  // 只在事实库里出现得少的字才算有效信号，避免「的/我/你」这种把什么都点亮。
+  const COMMON_CHARS = '你我他她它的了是吗呢吧啊呀哦叫什名么还记想说的过之前个这那有没要会能就对也都和与在到从把被让给很太更最不'
+  const df = new Map()
+  for (const f of facts) {
+    const seen = new Set(Array.from((f.key || '') + (f.facts || []).join('')))
+    for (const ch of seen) df.set(ch, (df.get(ch) || 0) + 1)
+  }
+  const maxDF = Math.max(3, Math.ceil(facts.length * 0.12))
   const sensitive = []
   const normal = []
   for (const f of facts) {
     if (!f || typeof f.key !== 'string') continue
     if (f.sensitive) {
-      if (text.includes(f.key)) sensitive.push(f)
+      let hit = text.includes(f.key)
+      if (!hit) {
+        const content = f.key + ' ' + (f.facts || []).join(' ')
+        const ft = bigrams(content)
+        let ov = 0
+        for (const g of qGrams) if (ft.has(g)) ov++
+        if (ov >= 2) hit = true
+        else {
+          // 稀有单字重合（「猫」「咪」）
+          const chars = new Set(Array.from(content))
+          for (const ch of text) {
+            if (COMMON_CHARS.includes(ch)) continue
+            if (!chars.has(ch)) continue
+            if ((df.get(ch) || 99) <= maxDF) { hit = true; break }
+          }
+        }
+      }
+      if (hit) sensitive.push(f)
     } else {
       normal.push(f)
     }
@@ -1701,6 +2082,21 @@ async function factsPost(req, res) {
 
 // POST /page-request —— 聊天里她请求「帮忙打开某个网页」，对方把正文贴回来。
 // 把贴来的正文存成可翻文档（和探索贴正文同一套），并记一小段探索经历，方便她以后接着用。
+function docNameFromSource(url, note) {
+  const u = String(url || '').trim()
+  if (u) {
+    try {
+      const parsed = new URL(u)
+      const last = parsed.pathname.split('/').filter(Boolean).pop() || parsed.hostname
+      return decodeURIComponent(last).slice(0, 80) || parsed.hostname
+    } catch {
+      return u.slice(0, 80)
+    }
+  }
+  const n = String(note || '').trim()
+  return n ? n.slice(0, 60) : '贴来的正文'
+}
+
 async function pageRequestPost(req, res) {
   let body
   try {
@@ -1713,14 +2109,31 @@ async function pageRequestPost(req, res) {
   const text = String(body && body.text || '').trim()
   try {
     if (text) {
-      const doc = savePastedDoc(text, url || note || 'pasted')
+      // 统一进文档库：聊天记录里只留引用条，正文永远不塞进 messages。
+      const saved = DOC_STORE.saveDoc(DOCS_DIR, {
+        text,
+        name: docNameFromSource(url, note),
+        kind: 'pasted',
+        source: url || '',
+      })
       // 记一小段经历：以后她聊到相关话题，能想起「上次让人帮忙看过这个站」
       if (url) recordPageRequest({ url, note })
+      // 顺手生成一段「开头摘要」，供聊天里引用时带一句轻量说明
+      let summary = ''
+      try {
+        const doc = DOC_STORE.loadDoc(DOCS_DIR, EXPLORE_DOCS_DIR, saved && saved.docId)
+        summary = DOC_STORE.headSummary(doc, 700)
+        if (summary) {
+          DOC_STORE.writeDocMeta(DOCS_DIR, saved.docId, { ...(DOC_STORE.readDocMeta(DOCS_DIR, saved.docId) || {}), summary, updatedAt: new Date().toISOString() })
+        }
+      } catch {}
       return sendJson(res, 200, {
         ok: true,
-        docId: doc && doc.docId,
-        chars: doc && doc.chars,
-        pages: doc && doc.pages,
+        docId: saved && saved.docId,
+        chars: saved && saved.chars,
+        pages: saved && saved.pages,
+        name: docNameFromSource(url, note),
+        summary,
       })
     }
     // 没贴正文（只是点开看了/关掉了）：不存文档，但要记一下「她曾请求过这个站」，
@@ -1730,6 +2143,277 @@ async function pageRequestPost(req, res) {
   } catch (e) {
     return sendJson(res, 500, { error: String((e && e.message) || e).slice(0, 160) })
   }
+}
+
+// ---------- 文档：把「甩过来的文件 / 大段文本」存成可浏览文档 ----------
+// 关键：聊天里没有工具调用能力，所以这里只负责存 + 生成摘要；聊天时由服务端按需
+// 取「首页摘要 / 关键词命中」注入那一轮，全文不进 messages。
+
+const PDF_PYTHON_PATH = PYTHON
+const DOC_EXTRACT_SCRIPT = fileURLToPath(new URL('./doc-extract.py', import.meta.url))
+
+// 统一文档解析：调 doc-extract.py，产出正文 + 内嵌图片（图片存 data/docs/<docId>/images）
+function extractAnyFile(buf, name) {
+  return new Promise((resolve) => {
+    let dir = null
+    try {
+      dir = mkdtempSync(join(tmpdir(), 'doc-extract-'))
+      const safeName = String(name || 'file').replace(/[^\w.\-\u4e00-\u9fa5]/g, '_').slice(-80) || 'file'
+      const f = join(dir, safeName)
+      writeFileSync(f, buf)
+      execFile(PDF_PYTHON_PATH, [DOC_EXTRACT_SCRIPT, f, dir], {
+        timeout: 90000,
+        maxBuffer: 128 * 1024 * 1024,
+        windowsHide: true,
+        env: { ...process.env, PYTHONIOENCODING: 'utf-8' },
+      }, (err, stdout) => {
+        try {
+          if (err) return resolve({ ok: false, error: String((err && err.message) || err).slice(0, 300) })
+          let result = null
+          try { result = JSON.parse(readFileSync(join(dir, 'result.json'), 'utf8')) } catch {}
+          if (!result || !result.ok) return resolve({ ok: false, error: (result && result.error) || '解析失败' })
+          const text = readFileSync(join(dir, 'text.txt'), 'utf8')
+          const imgDir = join(dir, 'images')
+          const images = []
+          try {
+            for (const n of readdirSync(imgDir)) if (/^img_/.test(n)) images.push({ name: n, bytes: readFileSync(join(imgDir, n)) })
+          } catch {}
+          resolve({ ok: true, text, images, kind: result.kind, pages: result.pages || null })
+        } finally {
+          try { if (dir) rmSync(dir, { recursive: true, force: true }) } catch {}
+        }
+      })
+    } catch (e) {
+      try { if (dir) rmSync(dir, { recursive: true, force: true }) } catch {}
+      resolve({ ok: false, error: String((e && e.message) || e) })
+    }
+  })
+}
+
+function extractPdfAllPages(buf) {
+  return new Promise((resolve) => {
+    let dir = null
+    try {
+      dir = mkdtempSync(join(tmpdir(), 'doc-pdf-'))
+      const f = join(dir, 'doc.pdf')
+      writeFileSync(f, buf)
+      const script = [
+        'import sys, json',
+        'from pypdf import PdfReader',
+        'r = PdfReader(sys.argv[1])',
+        'out = []',
+        'for p in r.pages:',
+        '    out.append(p.extract_text() or "")',
+        'sys.stdout.reconfigure(encoding="utf-8")',
+        'print(json.dumps({"pages": len(out), "text": "\\n\\n".join(out)}))',
+      ].join('\n')
+      execFile(PDF_PYTHON_PATH, ['-c', script, f], { timeout: 60000, maxBuffer: 64 * 1024 * 1024, windowsHide: true }, (err, stdout) => {
+        try { if (dir) rmSync(dir, { recursive: true, force: true }) } catch {}
+        if (err) return resolve({ ok: false, error: String((err && err.message) || err) })
+        try {
+          const j = JSON.parse(String(stdout || '{}'))
+          resolve({ ok: true, pages: j.pages || 0, text: String(j.text || '') })
+        } catch {
+          resolve({ ok: false, error: 'bad pdf output' })
+        }
+      })
+    } catch (e) {
+      try { if (dir) rmSync(dir, { recursive: true, force: true }) } catch {}
+      resolve({ ok: false, error: String((e && e.message) || e) })
+    }
+  })
+}
+
+// POST /doc —— body:
+//   { name, text, kind?, source? }              直接一段大文本
+//   { name, dataUrl: "data:application/pdf;base64,..." }  PDF
+//   { name, fileBase64, mime }                  通用文件（目前支持 pdf / 文本类）
+async function docPost(req, res) {
+  let body
+  try {
+    const chunks = []
+    for await (const c of req) chunks.push(c)
+    const buf = Buffer.concat(chunks)
+    if (buf.length > 40 * 1024 * 1024) return sendJson(res, 413, { error: '文件太大（上限 40MB）' })
+    const raw = buf.toString('utf8')
+    body = raw ? JSON.parse(raw) : {}
+  } catch {
+    return sendJson(res, 400, { error: 'bad json' })
+  }
+  const name = String(body && body.name || '').trim().slice(0, 120) || '未命名文档'
+  const source = String(body && body.source || '').trim().slice(0, 500)
+  try {
+    let text = String(body && body.text || '')
+    let kind = String(body && body.kind || '').trim() || 'text'
+    let images = []
+    const b64 = String(body && (body.dataUrl || body.fileBase64) || '')
+    const mime = String(body && body.mime || '')
+    if (b64) {
+      const m = b64.match(/^data:([^;]+);base64,([\s\S]+)$/)
+      const type = (m && m[1]) || mime || 'application/octet-stream'
+      const data = Buffer.from((m && m[2]) || b64, 'base64')
+      if (/\.pdf$/i.test(name) && data.subarray(0, 4).toString('latin1') !== '%PDF') {
+        return sendJson(res, 400, { error: '这不是有效的 PDF 文件' })
+      }
+      // 统一解析：docx / doc / pdf / mht / html / rtf / odt / txt / 代码……
+      const parsed = await extractAnyFile(data, name)
+      if (!parsed.ok) return sendJson(res, 415, { error: '读不了这个文件：' + String(parsed.error || '').slice(0, 200) })
+      if (!parsed.text || !parsed.text.trim()) {
+        return sendJson(res, 422, { error: '这个文件里没抽到文字（可能是扫描版 PDF 或纯图片）。' })
+      }
+      text = parsed.text
+      kind = parsed.kind || 'text'
+      images = Array.isArray(parsed.images) ? parsed.images : []
+      if (parsed.pages && kind === 'pdf') {
+        // PDF 页数由解析器给出
+      }
+    }
+    if (!text.trim()) return sendJson(res, 400, { error: '没有正文内容' })
+    const saved = DOC_STORE.saveDoc(DOCS_DIR, { text, name, kind, source })
+    // 内嵌图片单独落盘，之后她「看」文档里的插图用
+    let imageCount = 0
+    if (images.length && saved && saved.docId) {
+      const imgDir = join(DOCS_DIR, saved.docId + '.images')
+      try { mkdirSync(imgDir, { recursive: true }) } catch {}
+      for (const im of images) {
+        try {
+          writeFileSync(join(imgDir, im.name), im.bytes)
+          imageCount += 1
+        } catch {}
+      }
+    }
+    // 开头摘要（Abstract / 摘要 / 开头一段），给聊天引用时带一句轻量说明
+    let summary = ''
+    try {
+      const doc = DOC_STORE.loadDoc(DOCS_DIR, EXPLORE_DOCS_DIR, saved && saved.docId)
+      summary = DOC_STORE.headSummary(doc, 700)
+      if (summary) {
+        DOC_STORE.writeDocMeta(DOCS_DIR, saved.docId, { ...(DOC_STORE.readDocMeta(DOCS_DIR, saved.docId) || {}), summary, updatedAt: new Date().toISOString() })
+      }
+    } catch {}
+    return sendJson(res, 200, {
+      ok: true,
+      docId: saved && saved.docId,
+      name,
+      chars: saved && saved.chars,
+      pages: saved && saved.pages,
+      kind,
+      images: imageCount,
+      summary,
+    })
+  } catch (e) {
+    return sendJson(res, 500, { error: String((e && e.message) || e).slice(0, 200) })
+  }
+}
+
+// ---------- 书架 / 书桌：一本书的持续精读 ----------
+// 书桌 = 当前正在读的那本书（同一时间一本）。进度和笔记存在书上，随时可续。
+// 只有在书桌上时，她才拿到「当前阅读单元」；平时不占上下文。
+
+function loadShelfState() {
+  const d = readJsonUrl(SHELF_STATE_URL, null)
+  return (d && typeof d === 'object') ? { active: d.active || null } : { active: null }
+}
+function writeShelfState(st) {
+  writeJsonUrl(SHELF_STATE_URL, { active: st.active || null, updatedAt: new Date().toISOString() })
+}
+
+function bookInfo(book) {
+  return {
+    id: book.id, name: book.name, docId: book.docId,
+    units: (book.units || []).length, cursor: book.cursor || 0,
+    notes: (book.notes || []).length, finished: !!book.finished,
+  }
+}
+
+async function shelfPost(req, res) {
+  let body
+  try { body = await readJson(req) } catch { return sendJson(res, 400, { error: 'bad json' }) }
+  const action = String((body && body.action) || '')
+  try {
+    if (action === 'list') {
+      const st = loadShelfState()
+      return sendJson(res, 200, { ok: true, active: st.active, books: SHELF_STORE.listBooks(SHELF_DIR) })
+    }
+    if (action === 'add') {
+      const docId = String((body && body.docId) || '')
+      const doc = DOC_STORE.loadDoc(DOCS_DIR, EXPLORE_DOCS_DIR, docId)
+      if (!doc) return sendJson(res, 404, { error: '找不到这个文档' })
+      const book = SHELF_STORE.addBook(SHELF_DIR, { docId, name: doc.name || '未命名', docText: doc.text })
+      return sendJson(res, 200, { ok: true, book: bookInfo(book) })
+    }
+    if (action === 'remove') {
+      const id = String((body && body.id) || '')
+      SHELF_STORE.deleteBook(SHELF_DIR, id)
+      const st = loadShelfState()
+      if (st.active === id) writeShelfState({ active: null })
+      return sendJson(res, 200, { ok: true })
+    }
+    if (action === 'open') {
+      const id = String((body && body.id) || '')
+      const book = SHELF_STORE.loadBook(SHELF_DIR, id)
+      if (!book) return sendJson(res, 404, { error: '找不到这本书' })
+      writeShelfState({ active: id })
+      return sendJson(res, 200, { ok: true, book: bookInfo(book) })
+    }
+    if (action === 'close') {
+      writeShelfState({ active: null })
+      return sendJson(res, 200, { ok: true })
+    }
+    if (action === 'read') {
+      // 不传 id 时读「书桌上当前那本」
+      const id = String((body && body.id) || loadShelfState().active || '')
+      const book = SHELF_STORE.loadBook(SHELF_DIR, id)
+      if (!book) return sendJson(res, 404, { error: '找不到这本书' })
+      const unit = SHELF_STORE.currentUnit(book, DOCS_DIR, EXPLORE_DOCS_DIR)
+      if (!unit) return sendJson(res, 200, { ok: true, unit: null })
+      return sendJson(res, 200, {
+        ok: true,
+        book: bookInfo(book),
+        unit: { index: unit.index, text: unit.text, images: unit.images.slice(0, 9), total: unit.total },
+      })
+    }
+    if (action === 'note') {
+      const id = String((body && body.id) || loadShelfState().active || '')
+      const text = String((body && body.text) || '').trim().slice(0, 600)
+      const book = SHELF_STORE.loadBook(SHELF_DIR, id)
+      if (!book) return sendJson(res, 404, { error: '找不到这本书' })
+      if (text) book.notes = (book.notes || []).concat([{ unit: book.cursor || 0, at: new Date().toISOString(), text }]).slice(-200)
+      SHELF_STORE.saveBook(SHELF_DIR, book)
+      return sendJson(res, 200, { ok: true, notes: (book.notes || []).length })
+    }
+    if (action === 'next') {
+      const id = String((body && body.id) || loadShelfState().active || '')
+      const book = SHELF_STORE.loadBook(SHELF_DIR, id)
+      if (!book) return sendJson(res, 404, { error: '找不到这本书' })
+      book.cursor = Math.min((book.units || []).length, (book.cursor || 0) + 1)
+      SHELF_STORE.saveBook(SHELF_DIR, book)
+      return sendJson(res, 200, { ok: true, book: bookInfo(book) })
+    }
+    if (action === 'seek') {
+      const id = String((body && body.id) || loadShelfState().active || '')
+      const idx = Math.max(0, Number((body && body.index) || 0) || 0)
+      const book = SHELF_STORE.loadBook(SHELF_DIR, id)
+      if (!book) return sendJson(res, 404, { error: '找不到这本书' })
+      book.cursor = Math.min(idx, (book.units || []).length)
+      SHELF_STORE.saveBook(SHELF_DIR, book)
+      return sendJson(res, 200, { ok: true, book: bookInfo(book) })
+    }
+    return sendJson(res, 400, { error: 'bad action' })
+  } catch (e) {
+    return sendJson(res, 500, { error: String((e && e.message) || e).slice(0, 200) })
+  }
+}
+
+// 书桌上这本书的当前单元（给聊天注入）
+function activeShelfUnit() {
+  const st = loadShelfState()
+  if (!st.active) return null
+  const book = SHELF_STORE.loadBook(SHELF_DIR, st.active)
+  if (!book) return null
+  const unit = SHELF_STORE.currentUnit(book, DOCS_DIR, EXPLORE_DOCS_DIR)
+  if (!unit) return null
+  return { book, unit }
 }
 
 // ---------- 状态层：把「做了 / 没做」收拾成一小块 ----------
@@ -2187,7 +2871,7 @@ function expandAliases(terms) {
 }
 
 // 判断这句话是不是在「让我回忆」，并返回要搜的词；不需要搜时返回空数组。
-function recallIntent(query) {
+export function recallIntent(query) {
   const s = String(query || '')
   const terms = extractRecallTerms(s)
   if (!terms.length) return []
@@ -2202,7 +2886,7 @@ function recallIntent(query) {
 }
 
 // 关键词检索：按词出现次数和词长加权，而不是拿整句 bigram 撞运气。
-function searchHistory(full, terms, { hits = 2, window = 2 } = {}) {
+export function searchHistory(full, terms, { hits = 2, window = 2 } = {}) {
   const msgs = Array.isArray(full) ? full : []
   const target = msgs.slice(0, -1) // 排除当前这条用户消息本身
   if (!target.length || !terms.length) return ''
@@ -2251,8 +2935,9 @@ function backtrackBlock(full, query, opts = {}) {
   if (!terms.length) return ''
   const body = searchHistory(full, terms, opts)
   if (!body) return ''
-  return '【你刚从以前的聊天记录里翻到这几句，可能和对方问的有关】\n' + body +
-    '\n（这是翻出来的旧片段，可能不完整、也可能不是对方想的那次；不确定就直说记不清，别硬编。）'
+  const header = opts.header || '【你刚从以前的聊天记录里翻到这几句，可能和对方问的有关】'
+  const tail = opts.tail || '（这是翻出来的旧片段，可能不完整、也可能不是对方想的那次；不确定就直说记不清，别硬编。）'
+  return header + '\n' + body + '\n' + tail
 }
 
 // ---------- 模型 ----------
@@ -2833,6 +3518,10 @@ async function serveGet(request) {
   if (path === `${BASE}/threads`) {
     return jsonResponse({ threads: listThreads() })
   }
+  if (path === `${BASE}/shelf/list`) {
+    const st = loadShelfState()
+    return jsonResponse({ ok: true, active: st.active, books: SHELF_STORE.listBooks(SHELF_DIR) })
+  }
   if (path === `${BASE}/thread`) {
     const id = safeId(url.searchParams.get('id'))
     if (!id) return jsonResponse({ error: 'bad id' }, 400)
@@ -2944,7 +3633,7 @@ export function apply(ctx) {
       handler: (req, res) => handlePost(ctx, 'explore-report', req, res),
     }),
   )
-  for (const name of ['chat', 'notes', 'save', 'model', 'mem-edit', 'episode-edit', 'archive-edit', 'game-move', 'game-over', 'memo', 'memo-write', 'drawing', 'draw-ai', 'chat-bg', 'album', 'xq-say', 'xq-over', 'facts', 'walkmap', 'page-request']) {
+  for (const name of ['chat', 'notes', 'save', 'model', 'mem-edit', 'episode-edit', 'archive-edit', 'game-move', 'game-over', 'memo', 'memo-write', 'drawing', 'draw-ai', 'chat-bg', 'album', 'xq-say', 'xq-over', 'facts', 'walkmap', 'page-request', 'doc', 'shelf']) {
     disposers.push(
       ctx.webServer.register({
         kind: 'exact',
@@ -2979,6 +3668,8 @@ async function handlePost(ctx, name, req, res) {
   if (name === 'xq-over') return xqOver(ctx, req, res)
   if (name === 'facts') return factsPost(req, res)
   if (name === 'page-request') return pageRequestPost(req, res)
+  if (name === 'doc') return docPost(req, res)
+  if (name === 'shelf') return shelfPost(req, res)
   if (name === 'notes') return notes(ctx, req, res)
   if (name === 'save') return save(ctx, req, res)
   if (name === 'model') return setModel(ctx, req, res)
@@ -3222,7 +3913,12 @@ async function chat(ctx, req, res) {
     : ''
   const drawingImage = typeof body && body.drawingImage === 'string' && body.drawingImage.startsWith('data:image/') ? body.drawingImage : ''
   const full = normMessages(body && body.messages)
-  const history = full.slice(-cfg.historyTurns)
+  // 分层上下文：近景按「轮」对齐（最近 windowUserTurns 轮原文）+ 更早「对方说的话」速览。
+  // 以服务端存档为准，前端只发最近几十条只当补充/去重。
+  const ctxBuild = buildChatContext(full, cfg)
+  const history = ctxBuild.history
+  const reelText = ctxBuild.reel
+  const olderPool = ctxBuild.olderPool
   const imageList = Array.isArray(body && body.images)
     ? body.images
     : (body && typeof body.image === 'string' ? [body.image] : [])
@@ -3232,38 +3928,84 @@ async function chat(ctx, req, res) {
   // 主动回忆 + 原文回溯
   const mem = loadMemory()
   const lastUser = [...full].reverse().find((m) => m.role === 'user')
+  // 让对方刚甩来的文档，以「摘要 + 相关片段」形式进来，而不是全文
+  let docText = ''
+  let docRefs = []
+  let shelf = null
+  try {
+    docRefs = recentDocRefs(ctxBuild.history)
+    // 前端本次显式附带的文件（发送时才带上，保证这一轮一定看得到）
+    for (const d of (Array.isArray(body && body.docs) ? body.docs : [])) {
+      if (d && d.docId && !docRefs.some((r) => r.docId === d.docId)) docRefs.push(d)
+    }
+    if (docRefs.length) docText = buildDocBlock(docRefs, lastUser ? lastUser.content : '')
+    // 书桌上正在读的书：注入「当前阅读单元」原文 + 该单元以前的读书笔记
+    shelf = activeShelfUnit()
+    if (shelf) {
+      const b = shelf.book, u = shelf.unit
+      const noteLines = (b.notes || []).slice(-12).map((n) => `· 第${Number(n.unit) + 1}单元：${String(n.text).slice(0, 120)}`).join('\n')
+      docText = (docText ? docText + '\n\n' : '') +
+        `【书桌上正在精读《${b.name}》：第 ${u.index + 1}/${u.total} 个阅读单元】\n` +
+        `（这一单元就是对方想跟你一起读的这段；里面有 ${u.images.length} 张图，图会作为附件一起给你。读完你只挑真正有感觉的说，不要逐段复述。）\n` +
+        (noteLines ? `【你之前读这本书记下的想法】\n${noteLines}\n` : '') +
+        `【本单元正文】\n${u.text.slice(0, 3000)}`
+    }
+  } catch {}
   const recall = lastUser ? dedupNegativeRecall(recallEpisodes(lastUser.content, mem)) : []
   const recallStr = lastUser ? recallBlock(recall, mem.summary) : ''
   // 何时才去翻全文：对方明确在让我回忆，或者事件卡命中了但内容明显残缺。
   // 其余情况一律不搜，避免每句话都去翻旧账。
   let backStr = ''
   if (lastUser) {
-    let terms = recallIntent(lastUser.content)
-    // 事件卡命中时，用卡里的关键词补一轮：能接住「对方只说了半句、我想顺着旧事往下聊」的情况
-    if (!terms.length && recall.length) {
-      const kw = recall.flatMap((e) => (Array.isArray(e.keywords) ? e.keywords : []))
-        .map((s) => String(s || '').trim())
-        .filter((s) => s.length >= 2 && lastUser.content.includes(s))
-      if (kw.length) terms = expandAliases(kw)
+    // 1) 取「全量存档」作为检索池（前端只发最近几十条，翻旧账必须用全量）
+    const stored = loadCurrent()
+    const storedMsgs = stored && Array.isArray(stored.messages)
+      ? stored.messages.filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
+      : []
+    const searchPool = storedMsgs.length > full.length ? storedMsgs : full
+    const poolWithCurrent = searchPool.concat([lastUser]) // 让 backtrack 的「排除最后一条」成立
+    // 验证/检索一律用「全量」池（olderHay 只覆盖最近800条，会漏掉更早的真事，比如早期的三花猫）
+    const fullHay = searchPool.map((m) => String((m && m.content) || '')).join('\n') + '\n' + String(lastUser.content || '')
+    const prevUserText = ([...full].reverse().filter((m) => m && m.role === 'user' && m !== lastUser)[0] || {}).content || ''
+
+    // 2) 显式回忆指令（「回忆X」「你还记得Y吗」）：正则抽词→验证，验不中让模型理解式选词
+    const explicit = recallIntent(lastUser.content)
+    let terms = explicit.length ? (sanitizeTerms(explicit, fullHay) || smartRecallTerms(lastUser.content, prevUserText, searchPool)) : []
+    // 有显式回忆信号、但正则抽的词搜不到（正则常把「最开始养的那只三花猫」抽成整串）时，
+    // 才让小模型理解式选词 —— 只在「像在回忆」的轮次调用，普通闲聊不付这 1 秒。
+    if (explicit.length && !terms.length) {
+      try {
+        const picked = await pickRecallTermsLLM(ctx, renderRoundSnippet(history, 8))
+        terms = sanitizeTerms(picked, fullHay)
+      } catch {}
     }
     // 事件卡命中却没说清（内容很短/带未说明字样），说明记忆残缺，值得回原文补齐
     const thinRecall = recall.some((e) => {
-      const body = String((e && e.content) || '')
-      return body.length < 24 || NEGATIVE_MEMORY_RE.test(body)
+      const b = String((e && e.content) || '')
+      return b.length < 24 || NEGATIVE_MEMORY_RE.test(b)
     })
-    if (terms.length || thinRecall) {
-      // 有明确实体词就直接用它搜；只有残缺卡时，用对方原话里的词去搜
-      const searchTerms = terms.length ? terms : extractRecallTerms(lastUser.content)
-      // 关键：前端只发最近几十条，翻旧账必须用服务端「全部」记录。
-      // 注意：这里不能再用 normMessages（内部 slice(-4000)），否则最早的那批旧事永远搜不到。
-      const stored = loadCurrent()
-      const storedMsgs = stored && Array.isArray(stored.messages)
-        ? stored.messages.filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
-        : []
-      const searchPool = storedMsgs.length > full.length ? storedMsgs : full
-      // 把当前这条用户消息临时拼到末尾，让 backtrackBlock 的「排除最后一条」逻辑仍然成立
-      const poolWithCurrent = searchPool.concat([lastUser])
-      backStr = backtrackBlock(poolWithCurrent, lastUser.content, { terms: searchTerms, hits: 2, window: 1 })
+
+    // 3) 隐式回指：不是明确指令，但话里在接旧话头（刚刚/上次/之前/第二个…）——理解整轮再选词
+    let autoTerms = []
+    if (!terms.length && !thinRecall && shouldAutoRecall(lastUser.content)) {
+      try {
+        const picked = await pickRecallTermsLLM(ctx, renderRoundSnippet(history, 8))
+        autoTerms = sanitizeTerms(picked, fullHay)
+      } catch {}
+      if (!autoTerms.length) autoTerms = smartRecallTerms(lastUser.content, prevUserText, searchPool)
+    }
+
+    const searchTerms = terms.length ? terms : autoTerms
+    if (searchTerms.length || thinRecall) {
+      const finalTerms = searchTerms.length ? searchTerms : bestSubstringTerms(lastUser.content, fullHay, 3)
+      backStr = backtrackBlock(poolWithCurrent, lastUser.content, {
+        terms: finalTerms,
+        hits: 2,
+        window: 1,
+        header: (!terms.length && autoTerms.length)
+          ? '【对方像是在接之前的旧话头，你顺着自己记得的旧事翻到了这几句——看看能不能接上他说的那件事】'
+          : undefined,
+      })
     }
   }
   // 归纳层：把搜到的碎片读成一段连贯记忆。对方明确在回忆时才做，且按主题词缓存。
@@ -3271,7 +4013,9 @@ async function chat(ctx, req, res) {
   const recallTerms = lastUser ? recallIntent(lastUser.content) : []
   // 只有对方明确在「回忆某件事」时才整理；普通闲聊即使事件卡误命中也不触发。
   // 否则发张照片、聊句天气都会被当成旧事去整理，既烧额度又污染缓存。
-  if (lastUser && recallTerms.length) {
+  // 注：智能回指(autoTerms)命中的轮次，backStr 已经是「相关原文」，不再额外生成归纳摘要，
+  // 避免再被无关卡片串味；原文本身就够她接话。
+  if (lastUser && recallTerms.length && backStr) {
     const key = digestKey(lastUser.content, recallTerms)
     const digests = loadDigest()
     if (digests[key]) {
@@ -3390,10 +4134,18 @@ async function chat(ctx, req, res) {
         const userContent = [{ type: 'text', text: transcriptText }]
         for (const u of validImages) userContent.push({ type: 'image_url', image_url: { url: u } })
         if (drawingImage) userContent.push({ type: 'image_url', image_url: { url: drawingImage } })
+        // 文档里的插图（前 2 张）：她本身会看图，文字里对应「〔图 N〕」占位
+        if (docRefs.length) {
+          for (const u of collectDocImages(docRefs, 2)) userContent.push({ type: 'image_url', image_url: { url: u } })
+        }
+        // 书桌当前单元自带的图（最多 6 张）
+        if (shelf && shelf.unit && Array.isArray(shelf.unit.images)) {
+          for (const u of shelf.unit.images.slice(0, 6)) userContent.push({ type: 'image_url', image_url: { url: u } })
+        }
         const options = {
           provider,
           model,
-          system: buildSystem(memory, recallStr, backStr, factsStr, history)
+          system: buildSystem(memory, recallStr, backStr, factsStr, history, { reelText, docText })
             + (digestText ? '\n\n【你翻到的一段相关旧事（仅供你自己参考；和对方问的对得上就用，拿不准或对不上就照实说记不清，别硬套）】\n' + digestText : '')
             + (gameBlock(game) ? '\n\n' + gameBlock(game) : '\n\n【关于棋局】如果对方提到下棋、复盘或这局怎么下的，你现在手上没有具体棋局面，直接说记不清或不知道，绝不许自己编造棋盘或结果。')
             + (memoBlock(memo) ? '\n\n' + memoBlock(memo) : '')

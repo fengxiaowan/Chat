@@ -5,6 +5,29 @@
   let running = false
   let currentId = ''
   let abortCtl = null
+  // 当前探索模式：'web' 上网 / 'inner' 内观。存在本地，下次打开沿用。
+  let mode = (localStorage.getItem('companion.exploreMode') === 'inner') ? 'inner' : 'web'
+
+  function applyMode(m) {
+    mode = m === 'inner' ? 'inner' : 'web'
+    try { localStorage.setItem('companion.exploreMode', mode) } catch {}
+    const shell = $('explore-shell')
+    if (shell) shell.classList.toggle('inner', mode === 'inner')
+    // 顶部开关高亮
+    document.querySelectorAll('.explore-mode-opt').forEach((b) => {
+      b.classList.toggle('active', b.dataset.mode === mode)
+    })
+    // 输入框提示
+    const dirEl = $('explore-direction')
+    if (dirEl) dirEl.placeholder = mode === 'inner'
+      ? '想让她在记忆里翻点什么？（留空就让她自己找一段慢慢想）'
+      : '想让她往哪儿走？（留空就是完全自由探索）'
+    // 按钮文案（没在跑的时候）
+    if (!running) { const go = $('explore-start'); if (go) go.textContent = mode === 'inner' ? '安静想想' : '出门走走' }
+    // 区块标题
+    const st = document.querySelector('.explore-section-title')
+    if (st) st.textContent = mode === 'inner' ? '这几次回想' : '这几次出门'
+  }
 
   const fmtTokens = (n) => {
     const v = Number(n) || 0
@@ -17,6 +40,14 @@
     return Math.floor(s / 60) + ' 分 ' + (s % 60) + ' 秒'
   }
 
+  // 时间显示：存储是 UTC ISO，必须转成本地时间再显示，否则会差 8 小时（之前显示 17:19 实际是 01:19）。
+  const fmtLocal = (iso) => {
+    const d = new Date(iso)
+    if (isNaN(d.getTime())) return ''
+    const p = (n) => String(n).padStart(2, '0')
+    return (d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes())
+  }
+
   function setStatus(text) {
     const el = $('explore-status')
     if (el) el.textContent = text || ''
@@ -27,7 +58,10 @@
     const go = $('explore-start')
     const stop = $('explore-stop')
     const live = $('explore-live')
-    if (go) { go.disabled = running; go.textContent = running ? '在走了…' : '出门走走' }
+    if (go) {
+      go.disabled = running
+      go.textContent = running ? (mode === 'inner' ? '在想…' : '在走了…') : (mode === 'inner' ? '安静想想' : '出门走走')
+    }
     if (stop) stop.hidden = !running
     if (live) live.hidden = !running && !$('explore-steps').childElementCount
   }
@@ -156,7 +190,7 @@
       const parts = []
       if (used && used.exploreTokens) parts.push('探索约 ' + fmtTokens(used.exploreTokens) + ' token')
       if (d && d.durationMs) parts.push(fmtDur(d.durationMs))
-      if (d && d.startedAt) parts.push(String(d.startedAt).slice(5, 16).replace('T', ' '))
+      if (d && d.startedAt) parts.push(fmtLocal(d.startedAt))
       meta.textContent = parts.join(' · ')
     } catch {
       text.textContent = '（详情读取失败）'
@@ -205,7 +239,7 @@
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'same-origin',
-        body: JSON.stringify({ direction: dir.trim(), chatContext }),
+        body: JSON.stringify({ direction: dir.trim(), chatContext, mode }),
         signal: abortCtl.signal,
       })
       if (!resp.ok || !resp.body) throw new Error('HTTP ' + resp.status)
@@ -367,10 +401,29 @@
   function bind() {
     const go = $('explore-start')
     if (go && !go.dataset.bound) { go.dataset.bound = '1'; go.addEventListener('click', start) }
+    // 模式切换：上网 / 内观
+    document.querySelectorAll('.explore-mode-opt').forEach((b) => {
+      if (b.dataset.bound) return
+      b.dataset.bound = '1'
+      b.addEventListener('click', () => { if (!running) applyMode(b.dataset.mode) })
+    })
     const st = $('explore-stop')
     if (st && !st.dataset.bound) { st.dataset.bound = '1'; st.addEventListener('click', stop) }
     const budget = $('explore-budget')
-    if (budget && !budget.textContent) budget.textContent = '默认约 30k token / 8 分钟'
+    if (budget && !budget.textContent) budget.textContent = '预算读取中…'
+    // 点按钮前就拉真实默认预算，保证「点前/点后」一致
+    if (!bind._budgetLoaded) {
+      bind._budgetLoaded = true
+      fetch('/liao/explore/meta', { cache: 'no-store', credentials: 'same-origin' })
+        .then((r) => r.ok ? r.json() : null)
+        .then((d) => {
+          const b = d && d.defaultBudget
+          if (b && budget && !running) {
+            budget.textContent = '预算约 ' + fmtTokens(b.exploreTokens) + ' token / ' + Math.round((b.maxMs || 0) / 60000) + ' 分钟'
+          }
+        })
+        .catch(() => { if (budget && !running && budget.textContent === '预算读取中…') budget.textContent = '' })
+    }
     const send = $('explore-paste-send')
     if (send && !send.dataset.bound) { send.dataset.bound = '1'; send.addEventListener('click', () => resumeExplore(true)) }
     const skip = $('explore-paste-skip')
@@ -380,6 +433,7 @@
   window.Explore = {
     activate() {
       bind()
+      applyMode(mode)
       loadHistory()
     },
     // 从聊天窗口的卡片直接出发：切到探索页，填入主题，开始走

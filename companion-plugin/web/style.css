@@ -523,6 +523,44 @@ header {
 .explore-head { display: flex; align-items: center; gap: 6px; }
 .explore-title { font-size: 15px; font-weight: 600; color: #5c5348; }
 .explore-status { flex: 1; font-size: 12px; color: #a28b6f; text-align: right; }
+/* 探索模式切换：上网 / 内观 */
+.explore-mode-switch {
+  display: inline-flex;
+  align-self: flex-start;
+  border: 1px solid #e0d5c3;
+  border-radius: 999px;
+  padding: 2px;
+  background: #fffdf7;
+}
+.explore-mode-opt {
+  border: 0;
+  background: transparent;
+  color: #a28b6f;
+  font-size: 12px;
+  padding: 3px 14px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background .15s ease, color .15s ease;
+}
+.explore-mode-opt.active { background: #eadfcc; color: #5c5348; font-weight: 600; }
+
+/* 内观模式整体配色：淡青（与上网的米黄区分） */
+.explore-shell.inner {
+  background: radial-gradient(circle at 50% 20%, #f2fbfb 0%, #e6f4f4 60%, #d8eded 100%);
+}
+.explore-shell.inner .explore-title { color: #3f5e5e; }
+.explore-shell.inner .explore-status { color: #6f9494; }
+.explore-shell.inner .explore-mode-opt.active { background: #cfe6e6; color: #3f5e5e; }
+.explore-shell.inner .explore-direction {
+  background: #f7fdfd;
+  border-color: #c9dede;
+}
+.explore-shell.inner .explore-direction:focus { border-color: #9cc3c3; }
+.explore-shell.inner .explore-go { background: #4f7d7d; color: #fff; }
+.explore-shell.inner .explore-go:hover { background: #446e6e; }
+.explore-shell.inner .explore-section-title,
+.explore-shell.inner .explore-live-title,
+.explore-shell.inner .explore-step .t { color: #6f9494; }
 .explore-btn {
   border: 1px solid #e0d5c3; background: #fff; color: #6f6250;
   width: 28px; height: 28px; border-radius: 6px; cursor: pointer;

@@ -2096,6 +2096,8 @@ export function factsBlockForMessage(msg) {
   ).join('\n')
   // 普通词条常驻少量，敏感词条只在被提及时才注入
   const parts = []
+  // pin 的词条永远排最前、必注入（如「我的形象」这种自我认知，绝不能被挤出）
+  normal.sort((a, b) => (b.pin ? 1 : 0) - (a.pin ? 1 : 0))
   if (normal.length) parts.push('【你一直记得的对方的事实】\n' + pick(normal, 20))
   if (sensitive.length) parts.push('【对方主动提到了这些，你才接着聊，平时别主动提】\n' + pick(sensitive, 8))
   return parts.join('\n\n')
@@ -3120,9 +3122,10 @@ export function recallIntent(query) {
 }
 
 // 关键词检索：按词出现次数和词长加权，而不是拿整句 bigram 撞运气。
-export function searchHistory(full, terms, { hits = 2, window = 2 } = {}) {
+export function searchHistory(full, terms, { hits = 2, window = 2, excludeLast = true, withBounds = false, threadId = '' } = {}) {
   const msgs = Array.isArray(full) ? full : []
-  const target = msgs.slice(0, -1) // 排除当前这条用户消息本身
+  // 聊天里最后一条通常就是「当前这句用户消息」，要排除；探索里传的是整份存档，不能排除。
+  const target = excludeLast ? msgs.slice(0, -1) : msgs
   if (!target.length || !terms.length) return ''
   const scored = []
   for (let i = 0; i < target.length; i++) {
@@ -3153,13 +3156,35 @@ export function searchHistory(full, terms, { hits = 2, window = 2 } = {}) {
   for (const p of picked) {
     for (let j = Math.max(0, p.i - window); j <= Math.min(target.length - 1, p.i + window); j++) idx.add(j)
   }
-  const lines = [...idx].sort((a, b) => a - b).map((i) => {
+  const sortedIdx = [...idx].sort((a, b) => a - b)
+  const lines = sortedIdx.map((i) => {
     const m = target[i]
     const role = m.role === 'user' ? '对方' : '你'
     const ts = formatTs(m.ts)
     return ts ? `[${ts}] ${role}：${m.content}` : `${role}：${m.content}`
   })
-  return lines.join('\n')
+  if (!withBounds) return lines.join('\n')
+  // 每个命中是独立的一段（±window）。分别标注它前后的边界，且不把两段之间的大段也算进来。
+  const segs = picked
+    .slice()
+    .sort((a, b) => a.i - b.i)
+    .map((p) => {
+      const from = Math.max(0, p.i - window)
+      const to = Math.min(target.length - 1, p.i + window)
+      const segLines = []
+      for (let j = from; j <= to; j++) {
+        const m = target[j]
+        const role = m.role === 'user' ? '对方' : '你'
+        const ts = formatTs(m.ts)
+        segLines.push(ts ? `[${ts}] ${role}：${m.content}` : `${role}：${m.content}`)
+      }
+      const headNote = from <= 0 ? '这已经是很靠前的地方' : `前面还有 ${from} 句`
+      const tailNote = to >= target.length - 1 ? '这已经到对话末尾' : `后面还有 ${target.length - 1 - to} 句`
+      // 给出绝对句号（第 from~to 句，共 target.length 句），并提示可用 read_thread_page 从下一句接着读。
+      const nextHint = (!threadId || to >= target.length - 1) ? '' : `　→ 想接着往后读：read_thread_page({"id":"${threadId}","start":${to + 1}})`
+      return `──── 一段连续对话（第 ${from + 1}~${to + 1} 句，共 ${target.length} 句；${headNote}；${tailNote}） ────\n` + segLines.join('\n') + nextHint
+    })
+  return segs.join('\n\n')
 }
 
 // 兼容旧调用：对方是在回忆时，返回注入用的上下文块。
@@ -3256,13 +3281,62 @@ function explorePersona(session) {
   }
 }
 
-function exploreDeps(ctx) {
-  const toolsDesc = Object.values(EXPLORE_TOOLS).map((t) => '· ' + t.desc).join('\n')
+// 内观模式只允许「翻自己」的工具；联网类一律不给（代码级保证不上网）。
+const INNER_TOOL_NAMES = ['recall', 'search_memory', 'list_threads', 'read_thread', 'read_thread_page', 'search_threads', 'note']
+
+function exploreDeps(ctx, mode = 'web') {
+  let tools = EXPLORE_TOOLS
+  if (mode === 'inner') {
+    tools = {}
+    for (const name of INNER_TOOL_NAMES) if (EXPLORE_TOOLS[name]) tools[name] = EXPLORE_TOOLS[name]
+  }
+  const toolsDesc = Object.values(tools).map((t) => '· ' + t.desc).join('\n')
   return {
-    tools: EXPLORE_TOOLS,
+    tools,
     toolsDesc,
     loadMemory,
     listThreads,
+    // 回忆工具：复刻聊天里「回忆」指令的能力——事件卡召回 → 全量原文定位 → 归纳成一段记忆。
+    // 抽象主题（人生/意义）靠事件卡和语义选词，才能命中不含该词但相关的段落。
+    recall: async (query) => {
+      try {
+        const mem = loadMemory()
+        // 1) 事件卡召回
+        let recallEps = []
+        try { recallEps = dedupNegativeRecall(recallEpisodes(query, mem)) } catch {}
+        // 2) 全量原文里挑检索词（理解式 + 兜底）
+        const stored = loadCurrent()
+        const pool = (stored && Array.isArray(stored.messages)) ? stored.messages.filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string') : []
+        const hay = pool.map((m) => String(m.content || '')).join('\n')
+        let terms = []
+        try {
+          const picked = await pickRecallTermsLLM(ctx, '最近主题：' + query)
+          terms = sanitizeTerms(picked, hay)
+        } catch {}
+        if (!terms.length) terms = smartRecallTerms(query, '', pool)
+        if (!terms.length) terms = sanitizeTerms([query], hay)
+        // 3) 原文片段
+        let backStr = ''
+        if (terms.length && pool.length) {
+          backStr = backtrackBlock(pool.concat([{ role: 'user', content: query, ts: Date.now() }]), query, {
+            terms, hits: 3, window: 6,
+            header: '【关于这个主题，翻到这些原话】',
+            tail: '',
+          })
+        }
+        // 4) 归纳成一段连贯记忆（和聊天回忆同款 digestRecall）
+        let digest = ''
+        try { digest = await digestRecall(ctx, query, recallEps, backStr) } catch {}
+        // 5) 拼给模型看的结果
+        const out = []
+        if (digest) out.push('【你整理出来的记忆】\n' + digest)
+        if (recallEps.length) out.push('【相关记忆卡】\n' + recallBlock(recallEps, ''))
+        if (backStr) out.push(backStr)
+        return out.join('\n\n') || ''
+      } catch (e) {
+        return ''
+      }
+    },
     readThread: (id) => {
       const sid = safeId(id)
       if (!sid) return null
@@ -3274,11 +3348,13 @@ function exploreDeps(ctx) {
       const terms = String(query || '').split(/\s+/).map((s) => s.trim()).filter((s) => s.length >= 2)
       if (!terms.length) return ''
       const chunks = []
-      // 用统一的列表（兼容分片目录与旧单文件），逐个读全量再检索
+      // 用统一的列表（兼容分片目录与旧单文件），逐个读全量再检索。
+      // 关键：以前是 slice(-800) + window 2 + 每对话只 1 处，导致「只看到孤儿一句、还翻不到更早」。
+      // 现在扫全量、给足上下文（前后各 6 句）、每对话取 2 处命中。
       for (const rec of listThreads()) {
         const data = readThread(rec.threadId)
         if (!data || !Array.isArray(data.messages) || !data.messages.length) continue
-        const body = searchHistory(data.messages.slice(-800), terms, { hits: 1, window: 2 })
+        const body = searchHistory(data.messages, terms, { hits: 2, window: 6, excludeLast: false, withBounds: true, threadId: data.threadId || rec.threadId })
         if (body) chunks.push({ title: data.title || '未命名', body, ts: data.updatedAt || '' })
       }
       if (!chunks.length) return ''
@@ -3304,7 +3380,9 @@ async function exploreStart(ctx, req, res) {
   const sel = exploreSelection(cfg)
   // 把出门前的聊天上下文带上，探索才知道自己为什么出发、回来能接上话。
   const chatContext = Array.isArray(body && body.chatContext) ? body.chatContext : []
-  const meta = createSession({ direction, budget: body && body.budget, chatContext })
+  const mode = String((body && body.mode) || 'web') === 'inner' ? 'inner' : 'web'
+  const isTest = !!(body && body.test)
+  const meta = createSession({ direction, budget: body && body.budget, chatContext, mode, test: isTest })
   openSse(res)
 
   const onEvent = (type, payload) => sse(res, { type, ...payload })
@@ -3316,7 +3394,7 @@ async function exploreStart(ctx, req, res) {
     sse(res, { type: 'start', id: meta.id, title: meta.title, budget: meta.budget })
     const done = await runExplore(meta, {
       llmStream: ctx.llm.stream,
-      deps: exploreDeps(ctx),
+      deps: exploreDeps(ctx, meta.mode),
       provider: sel.provider,
       model: sel.model,
       persona: explorePersona(meta),
@@ -3376,7 +3454,7 @@ async function exploreResume(ctx, req, res) {
     sse(res, { type: 'start', id: meta.id, title: meta.title, budget: meta.budget, resumed: true })
     const done = await runExplore(meta, {
       llmStream: ctx.llm.stream,
-      deps: exploreDeps(ctx),
+      deps: exploreDeps(ctx, meta.mode),
       provider: sel.provider,
       model: sel.model,
       persona: explorePersona(meta),
@@ -3683,7 +3761,8 @@ async function serveGet(request) {
     return jsonResponse({ points: readTrail() })
   }
   if (path === `${BASE}/explore/sessions`) {
-    return jsonResponse({ sessions: listSessions() })
+    // 用户界面不显示测试会话（test:true），磁盘仍留档供排查
+    return jsonResponse({ sessions: listSessions().filter((s) => !s.test) })
   }
   if (path === `${BASE}/explore/session`) {
     const id = safeId(url.searchParams.get('id'))
@@ -3695,6 +3774,10 @@ async function serveGet(request) {
   }
   if (path === `${BASE}/explore/questions`) {
     return jsonResponse({ questions: readQuestions() })
+  }
+  if (path === `${BASE}/explore/meta`) {
+    // 供前端在点按钮前就显示真实预算，避免“点前 30k / 点后 60k”不一致
+    return jsonResponse({ defaultBudget: DEFAULT_BUDGET })
   }
   if (path === `${BASE}/current`) {
     // 只读元信息，不拼全量；下面按 around / 翻页 / 正常三类，只取需要的那几段。

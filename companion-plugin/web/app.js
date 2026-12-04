@@ -974,7 +974,9 @@
         return;
       }
       pendingImages.push(dataUrl);
-      input.value = it.caption ? ('你看这张照片：' + it.caption) : '你看这张照片';
+      // 关键：不再把相册描述（caption）作为文字塞进聊天记录——否则每看一次就多一条
+      // 可被检索的重复描述，污染历史、加大搜索难度。只发图，让她自己看。
+      input.value = '';
       autosize();
       send();
     } catch { alert('读取失败'); }

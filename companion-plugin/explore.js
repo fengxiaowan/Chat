@@ -87,6 +87,7 @@ function upsertIndex(meta) {
     reason: meta.reason || '',
     cost: meta.cost || null,
     steps: (meta.used && meta.used.steps) || 0,
+    test: !!meta.test,
   })
   list.sort((a, b) => String(b.startedAt).localeCompare(String(a.startedAt)))
   saveSessionIndex(list)
@@ -176,7 +177,7 @@ function saveSession(meta) {
   upsertIndex(meta)
 }
 
-export function createSession({ direction = '', budget = {}, chatContext = [] } = {}) {
+export function createSession({ direction = '', budget = {}, chatContext = [], mode = 'web', test = false } = {}) {
   ensureDirs()
   const id = 'x-' + randomUUID().slice(0, 12)
   const now = new Date().toISOString()
@@ -184,6 +185,10 @@ export function createSession({ direction = '', budget = {}, chatContext = [] } 
     id,
     title: String(direction || '').trim().slice(0, 40) || '自由探索',
     direction: String(direction || '').trim().slice(0, 500),
+    // 探索模式：'web' 上网探索（默认） / 'inner' 内观（只翻记忆与旧对话，不联网）
+    mode: mode === 'inner' ? 'inner' : 'web',
+    // 测试会话标记：我验收时跑的，不显示在用户列表里（磁盘仍留档）。
+    test: !!test,
     status: 'running',
     startedAt: now,
     endedAt: '',
@@ -264,7 +269,34 @@ function isShellStep(toolName, resultText) {
   return /请登录|登录后查看|开通会员|付费|订阅|JavaScript|验证码|enable JavaScript/i.test(t)
 }
 
-function stepSystemPrompt(toolsDesc) {
+function stepSystemPrompt(toolsDesc, mode = 'web') {
+  if (mode === 'inner') {
+    // 内观：只在「自己记得的事」和「以前的对话」里翻。不强调“没上网/没出门”，
+    // 只自然地引导她多翻几轮、把碎片拼起来。
+    return [
+      '现在是你的安静时刻：不出声地回想一件事，把散落的片段慢慢拼起来。',
+      '每一步只做一件事：要么在记忆或旧对话里找一个线索，要么觉得想通了就结束。',
+      '',
+      '严格只输出一个 JSON 对象，不要任何多余文字。三种格式：',
+      '  继续：{"thought":"我这一步想找什么、为什么","tool":"工具名","args":{...}}',
+      '  结束：{"thought":"我为什么觉得可以停了","done":true}',
+      '  发现新问题：可以在 JSON 里加 "note":"那个新问题"',
+      '',
+      '可用工具：',
+      toolsDesc,
+      '',
+      '怎么想：',
+      '· 想不起某件事、或遇到抽象主题（比如「人生」「意义」这种词本身不常出现在对话里）时，先用 recall 按主题回忆——它会先找到是哪件事、再翻原话、并整理成一段，比逐字搜更准。',
+      '· 已经定位到大概是哪一段之后，别只盯着那几句：用 read_thread_page 从那个位置往后连续读，把一整段读完整、顺着时间线看它怎么演变。读到一半想知道后面，就接着往后翻。',
+      '· 一次一个工具。先从一个关键词想起，找到一段，再顺着那段里冒出来的新词接着翻。',
+      '· 不必急着收尾。想→翻→再想→再翻，是正常节奏；把几段拼起来才看得出全貌。',
+      '· 换着角度想：同一个人/事，可以从时间、情绪、当时的语气、后来怎么变，几个方向分别翻。',
+      '· 记不清、翻不到，就如实搁下，别臆测。',
+      '· 真的觉得来回翻都指向同一件事、没有新东西了，再 {"done":true}。',
+      '',
+      '【方向优先】如果这次给了明确的主题词，第一步先围绕「这个主题词本身」想：它和你们之间有什么关系、该怎么在记忆里找它，别一上来就去翻最近聊的情绪话题。',
+    ].join('\n')
+  }
   return [
     '你现在在一次「探索」里：不是回答别人，而是自己想弄明白一件事。',
     '每一步只做一件事：要么调用一个工具看看，要么觉得够了就结束。',
@@ -312,6 +344,7 @@ function stepSystemPrompt(toolsDesc) {
     '  换一个更具体的角度，或者直接 done——别在同一条死路上耗。',
     '· 词太泛（比如只有两个字）会搜出一堆无关的东西。先在 thought 里把它收窄，',
     '  再带着更具体的关键词去搜。',
+    '· 【方向优先】如果这次给了明确的主题词，第一步先围绕「这个主题词本身」想，别被出发前聊的内容带偏。',
   ].join('\n')
 }
 
@@ -339,10 +372,21 @@ function stepUserPrompt(meta, recentSteps) {
   // 有它才不会前言不搭后语。
   if (Array.isArray(meta.chatContext) && meta.chatContext.length) {
     parts.push('')
-    parts.push('【出门前你们在聊】')
-    for (const m of meta.chatContext.slice(-8)) {
-      const who = m.role === 'user' ? 'TA' : '我'
-      parts.push(who + '：' + String(m.content || '').slice(0, 160))
+    if (meta.direction) {
+      // 有明确方向时：背景只给最后 1~2 条，并明确“方向优先”。
+      // 之前整段塞 8 条，会把模型从「宇宙」拽回刚才的情绪话题，跑题。
+      parts.push('【出发前最后几句，仅供你理解语气，不要被它带偏方向】')
+      for (const m of meta.chatContext.slice(-2)) {
+        const who = m.role === 'user' ? 'TA' : '我'
+        parts.push(who + '：' + String(m.content || '').slice(0, 120))
+      }
+      parts.push('⚠️ 你的方向是上面那句「' + String(meta.direction).slice(0, 60) + '」。如果背景和它无关，完全忽略背景。')
+    } else {
+      parts.push('【出门前你们在聊】')
+      for (const m of meta.chatContext.slice(-8)) {
+        const who = m.role === 'user' ? 'TA' : '我'
+        parts.push(who + '：' + String(m.content || '').slice(0, 160))
+      }
     }
   }
 
@@ -443,6 +487,17 @@ function stepUserPrompt(meta, recentSteps) {
       parts.push('')
       parts.push('已经查过、不要再查的词/链接：' + usedQueries.join(' / '))
     }
+    // 防打转（尤其内观）：最近几步若反复 search_threads / search_memory，且命中的结果高度雷同，
+    // 明确提示“这段已经看过，换一个真正不同的方向/时间点”，别在原地换词。
+    const recentHits = recentSteps.filter((s) => s.tool === 'search_threads' || s.tool === 'search_memory' || s.tool === 'read_thread')
+    if (recentHits.length >= 2) {
+      const lastResults = recentHits.slice(-2).map((s) => String(s.result || '').replace(/\s+/g, '').slice(0, 60))
+      const same = lastResults.length === 2 && lastResults[0] && lastResults[0] === lastResults[1]
+      if (same) {
+        parts.push('')
+        parts.push('⚠️ 你最近两次翻到的是同一段内容。说明这个方向已经挖到底了：换一个真正不同的角度（不同的人、不同的时间点、或完全另一个主题），或者就停下。别再换个近义词搜同一件事。')
+      }
+    }
 
     // 撞墙提醒：连续几步都在打开页面但只拿到壳子/失败，就别再硬试了——
     // 把「请人帮忙」这个选项摆到她面前。之前她宁可空手而归也不开口，就是没被点破。
@@ -464,6 +519,7 @@ function stepUserPrompt(meta, recentSteps) {
 }
 
 function reportPrompt(meta, journal, reason) {
+  const inner = meta.mode === 'inner'
   const tail = journal.slice(-12).map((s) => {
     return '第' + s.seq + '步 ' + (s.thought || '') + (s.tool ? '（' + s.tool + '）' : '') +
       '\n  看到：' + String(s.result || '').slice(0, 300)
@@ -482,20 +538,22 @@ function reportPrompt(meta, journal, reason) {
     if (t.card) historyLines.push('· 上一趟（' + String(t.startedAt || '').slice(5, 10) + '）我讲过：' + String(t.card).slice(0, 160).replace(/\n+/g, ' '))
   }
   return [
-    '你刚结束一次探索（' + why + '）。',
+    (inner ? '你刚安静地想了一阵（' + why + '）。' : '你刚结束一次探索（' + why + '）。'),
     meta.direction ? '方向：' + meta.direction : '方向：你自己选的。',
     '',
-    '路上的记录：',
+    (inner ? '回想时的记录：' : '路上的记录：'),
     tail || '（几乎没有记录）',
     '',
     ...(historyLines.length
-      ? ['你最近几次出门回来都讲过这些（这次千万别重复它们，要接着往下讲新的东西）：', ...historyLines, '']
+      ? [(inner ? '你最近几次讲过这些（这次千万别重复它们，要接着往下讲新的东西）：' : '你最近几次出门回来都讲过这些（这次千万别重复它们，要接着往下讲新的东西）：'), ...historyLines, '']
       : []),
     // 带上出门前在聊什么，回来才能接上话，而不是凭空讲一段。
     ...(Array.isArray(meta.chatContext) && meta.chatContext.length
-      ? ['', '出门前你们在聊：', ...meta.chatContext.slice(-6).map((m) => (m.role === 'user' ? 'TA：' : '我：') + String(m.content || '').slice(0, 120)), '']
+      ? ['', (inner ? '刚才你们在聊：' : '出门前你们在聊：'), ...meta.chatContext.slice(-6).map((m) => (m.role === 'user' ? 'TA：' : '我：') + String(m.content || '').slice(0, 120)), '']
       : ['']),
-    '请像散步回来随口讲给亲近的人听，不要写报告、不要列 1234。',
+    (inner
+      ? '请像想起一桩旧事、随口讲给亲近的人听，不要写报告、不要列 1234。'
+      : '请像散步回来随口讲给亲近的人听，不要写报告、不要列 1234。'),
     '要接着出门前那段话讲——让听的人感觉是「你刚才说的那事，我去看了看」，而不是突然开一个新话题。',
     '【分段的写法】分成 3~5 个自然段，每段之间空一行。每段讲一小块，2~3 句就换段。',
     '不要写成一大坨，那样在手机上既难读、念出来也容易断。',
@@ -571,6 +629,7 @@ function splitReportToParts(text) {
 export async function runExplore(meta, opts) {
   const { llmStream, deps, onEvent = () => {}, provider, model, persona } = opts
   const toolsDesc = deps.toolsDesc
+  const mode = meta.mode === 'inner' ? 'inner' : 'web'
   const startedAt = Date.now()
   let stopped = false
   meta.stop = () => { stopped = true }
@@ -595,7 +654,7 @@ export async function runExplore(meta, opts) {
 
       let parsed = null
       for (let attempt = 0; attempt < 2 && !parsed; attempt++) {
-        const sys = stepSystemPrompt(toolsDesc)
+        const sys = stepSystemPrompt(toolsDesc, mode)
         const usr = stepUserPrompt(meta, recent)
         let out
         try {
@@ -740,19 +799,34 @@ export async function runExplore(meta, opts) {
         const sig = [a.query, a.url, a.id, a.page, a.threadId].filter((x) => x != null && x !== '').join('~')
         return s.tool + '|' + sig
       }
+      // 判断最近 N 步是否都完全相同（同工具同参数）
+      const sameLastN = (n) => {
+        if (recent.length < n) return false
+        const last = recent[recent.length - 1]
+        if (!last.tool) return false
+        return recent.slice(-n).every((s) => s.tool && s.tool === last.tool && dupKey(s) === dupKey(last))
+      }
       if (recent.length >= 2) {
         const a = recent[recent.length - 2]
         const b = recent[recent.length - 1]
         if (a.tool && a.tool === b.tool && dupKey(a) === dupKey(b)) {
+          // 内观：给一次“换方向”的缓冲。连续 2 步相同不结束，连续 3 步完全相同才收。
+          if (mode === 'inner' && !sameLastN(3)) {
+            // 不结束，继续下一步；下一步 prompt 会带“已经搜过这个”的提示
+          } else {
           logStep(meta, {
             seq: seq + 0.1, at: new Date().toISOString(),
             thought: '（在原地打转，决定收住）', tool: null, result: '', costTokens: 0,
           })
           reason = 'stuck'
           break
+          }
         }
-        // 连续两步都只是「想」、什么都没查：说明想够了，该回去了。
-        if (!a.tool && !b.tool) {
+        // 「连续只想不查就收」：内观模式放宽到连续 3 步，联网模式保持 2 步。
+        // 内省本来就是想→翻→想交替，太早掐会让她刚进入状态就被叫停。
+        const thinkOnlyLimit = mode === 'inner' ? 3 : 2
+        const lastN = recent.slice(-thinkOnlyLimit)
+        if (lastN.length === thinkOnlyLimit && lastN.every((s) => !s.tool)) {
           logStep(meta, {
             seq: seq + 0.1, at: new Date().toISOString(),
             thought: '（想得差不多了，回去讲）', tool: null, result: '', costTokens: 0,

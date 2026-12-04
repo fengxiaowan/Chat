@@ -828,6 +828,41 @@ export async function readThreadTool(args, deps) {
   }
 }
 
+// 按位置连续读某段对话：从第 start 句（1 起）往后读 count 句。
+// 这是「读大文本」的用途——不是大海捞针，而是在已定位的落点往后把一段读完整、顺着时间线看演变。
+export async function readThreadPageTool(args, deps) {
+  const id = String((args && args.id) || '').trim()
+  if (!id) return { text: '（没给对话 id，先用 list_threads 或 search_threads 拿到）' }
+  const PAGE = 40
+  let start = Math.max(1, Number((args && (args.start || args.page1)) || 1) || 1)
+  const count = Math.max(10, Math.min(Number((args && args.count) || PAGE) || PAGE, 80))
+  try {
+    const thread = deps.readThread(id)
+    if (!thread || !Array.isArray(thread.messages)) return { text: '找不到这个对话。id 必须先用 list_threads / search_threads 拿到，不能自己编。' }
+    const total = thread.messages.length
+    if (start > total) return { text: '（这个对话只有 ' + total + ' 句，起点超出去了。）', meta: { id, total } }
+    const from = start - 1
+    const to = Math.min(total, from + count)
+    const lines = []
+    for (let i = from; i < to; i++) {
+      const m = thread.messages[i]
+      const who = m.role === 'user' ? '对方' : '我'
+      const ts = m.ts ? new Date(Number(m.ts)).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : ''
+      lines.push(`#${i + 1} ${ts ? '[' + ts + '] ' : ''}${who}：${m.content}`)
+    }
+    const head = `第 ${from + 1}~${to} 句 / 共 ${total} 句`
+    const nav = []
+    if (from > 0) nav.push(`往前读 read_thread_page({"id":"${id}","start":${Math.max(1, from - count + 1)}})`)
+    if (to < total) nav.push(`接着往后读 read_thread_page({"id":"${id}","start":${to + 1}})`)
+    return {
+      text: `──── ${head} ────\n` + lines.join('\n') + (nav.length ? '\n\n（' + nav.join('；') + '）' : ''),
+      meta: { id, from: from + 1, to, total },
+    }
+  } catch (e) {
+    return { text: '读对话失败：' + ((e && e.message) || e) }
+  }
+}
+
 // 关键词检索旧对话：复用聊天里的 searchHistory 能力（由 deps 注入）。
 // 这是「探索」和「聊天」真正打通的一步——她出门时能翻到你们当初的原话，
 // 而不是只看到被压缩过的事件卡。
@@ -896,6 +931,22 @@ export async function findInDoc(args) {
   }
 }
 
+// 回忆：优先按「事件卡」锁定是哪件事，再找原文上下文，并归纳成一段连贯记忆。
+// 和聊天里的「回忆」指令同一套引擎（由 deps.recall 注入）。抽象主题（如「人生」）靠它
+// 才能命中「不含这个词但意思相关」的段落，而不是撞字面。
+export async function recallTool(args, deps) {
+  const q = String((args && args.query) || '').trim().slice(0, 80)
+  if (!q) return { text: '（没给要回忆的主题/词）' }
+  if (typeof deps.recall !== 'function') return { text: '（暂时用不了回忆引擎）' }
+  try {
+    const out = await deps.recall(q)
+    if (!out || !out.trim()) return { text: '记忆和旧对话里都没有相关的。', meta: { query: q, count: 0 } }
+    return { text: out, meta: { query: q } }
+  } catch (e) {
+    return { text: '回忆失败：' + ((e && e.message) || e) }
+  }
+}
+
 export const TOOLS = {
   search_web: {
     run: (args) => searchWeb(args),
@@ -917,6 +968,10 @@ export const TOOLS = {
     run: (args, deps) => searchMemory(args, deps),
     desc: 'search_memory({"query":"关键词"}) —— 在自己记住的事里找。',
   },
+  recall: {
+    run: (args, deps) => recallTool(args, deps),
+    desc: 'recall({"query":"主题/词"}) —— 回忆一件事：先按记忆卡找到是哪件事，再翻出当时的原话，并整理成一段连贯记忆。想不起某件事、或想弄明白某个抽象主题（如「人生」）在我们之间对应什么，就用它，比逐字搜索更准。',
+  },
   list_threads: {
     run: (args, deps) => listThreadsTool(args, deps),
     desc: 'list_threads({}) —— 列出所有对话的标题，挑一个细看。',
@@ -924,6 +979,10 @@ export const TOOLS = {
   read_thread: {
     run: (args, deps) => readThreadTool(args, deps),
     desc: 'read_thread({"id":"对话id"}) —— 读某个对话最近 40 条。id 必须先用 list_threads 拿到，不许自己编。',
+  },
+  read_thread_page: {
+    run: (args, deps) => readThreadPageTool(args, deps),
+    desc: 'read_thread_page({"id":"对话id","start":"第几句"}) —— 从某一句开始往后连续读一页（约 40 句），可接着往后翻。用在已经从 search_threads/recall 定位到大概位置、想把那一段读完整、顺着时间线看演变的时候。id 来自 list_threads / search_threads 的结果。',
   },
   search_threads: {
     run: (args, deps) => searchThreadsTool(args, deps),

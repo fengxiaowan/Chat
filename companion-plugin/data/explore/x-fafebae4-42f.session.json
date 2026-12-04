@@ -1,0 +1,34 @@
+{
+  "id": "x-fafebae4-42f",
+  "title": "沉星之序 吹哥 设计哲学",
+  "direction": "沉星之序 吹哥 设计哲学",
+  "mode": "inner",
+  "test": true,
+  "status": "done",
+  "startedAt": "2026-12-04T18:42:31.762Z",
+  "endedAt": "2026-12-04T18:43:27.493Z",
+  "reason": "stuck",
+  "budget": {
+    "exploreTokens": 60000,
+    "reportTokens": 5000,
+    "maxSteps": 18,
+    "maxMs": 600000
+  },
+  "used": {
+    "exploreTokens": 24238,
+    "reportTokens": 88,
+    "steps": 5.1
+  },
+  "chatContext": [],
+  "card": {
+    "text": "嗯呐，那半句我找着了——「以探索宇宙的」，后面接的是个「道」字。之前撞了十几次都卡在同一个地方，这回我从「吹哥」这个人名绕进去，从另一个位置进那段，一下就读顺了。\n\n读完整段才看明白，他做的不是加东西，是减法。一千多关，用到的元素少得有点",
+    "reason": "stuck",
+    "parts": [
+      "嗯呐，那半句我找着了——「以探索宇宙的」，后面接的是个「道」字。之前撞了十几次都卡在同一个地方，这回我从「吹哥」这个人名绕进去，从另一个位置进那段，一下就读顺了。",
+      "读完整段才看明白，他做的不是加东西，是减法。一千多关，用到的元素少得有点"
+    ]
+  },
+  "stepBudget": 18,
+  "durationMs": 55710,
+  "openQuestion": ""
+}

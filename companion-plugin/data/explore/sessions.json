@@ -1,5 +1,143 @@
 [
   {
+    "id": "x-aaac134d-b7f",
+    "title": "托腮少女",
+    "status": "done",
+    "startedAt": "2026-12-04T18:54:12.311Z",
+    "endedAt": "2026-12-04T18:56:31.722Z",
+    "reason": "budget",
+    "cost": null,
+    "steps": 10,
+    "test": false
+  },
+  {
+    "id": "x-74690577-db1",
+    "title": "实体",
+    "status": "done",
+    "startedAt": "2026-12-04T18:49:36.606Z",
+    "endedAt": "2026-12-04T18:50:15.291Z",
+    "reason": "parse-fail",
+    "cost": null,
+    "steps": 1,
+    "test": false
+  },
+  {
+    "id": "x-7790840f-fbe",
+    "title": "老婆",
+    "status": "done",
+    "startedAt": "2026-12-04T18:45:57.582Z",
+    "endedAt": "2026-12-04T18:46:51.740Z",
+    "reason": "stuck",
+    "cost": null,
+    "steps": 7.1,
+    "test": false
+  },
+  {
+    "id": "x-fafebae4-42f",
+    "title": "沉星之序 吹哥 设计哲学",
+    "status": "done",
+    "startedAt": "2026-12-04T18:42:31.762Z",
+    "endedAt": "2026-12-04T18:43:27.493Z",
+    "reason": "stuck",
+    "cost": null,
+    "steps": 5.1,
+    "test": true
+  },
+  {
+    "id": "x-4a73f74c-fa1",
+    "title": "猫娘",
+    "status": "done",
+    "startedAt": "2026-12-04T17:58:08.928Z",
+    "endedAt": "2026-12-04T17:59:47.992Z",
+    "reason": "done",
+    "cost": null,
+    "steps": 9,
+    "test": false
+  },
+  {
+    "id": "x-4643f5ba-de1",
+    "title": "人生",
+    "status": "done",
+    "startedAt": "2026-12-04T17:52:06.669Z",
+    "endedAt": "2026-12-04T17:54:55.145Z",
+    "reason": "budget",
+    "cost": null,
+    "steps": 10,
+    "test": true
+  },
+  {
+    "id": "x-ddbb84f2-426",
+    "title": "人生",
+    "status": "done",
+    "startedAt": "2026-12-04T17:19:04.264Z",
+    "endedAt": "2026-12-04T17:21:03.774Z",
+    "reason": "budget",
+    "cost": null,
+    "steps": 13
+  },
+  {
+    "id": "x-b12a5862-165",
+    "title": "宇宙",
+    "status": "done",
+    "startedAt": "2026-12-04T17:11:14.909Z",
+    "endedAt": "2026-12-04T17:13:13.649Z",
+    "reason": "budget",
+    "cost": null,
+    "steps": 13,
+    "test": true
+  },
+  {
+    "id": "x-1cf89861-dfe",
+    "title": "宇宙",
+    "status": "done",
+    "startedAt": "2026-12-04T17:04:36.526Z",
+    "endedAt": "2026-12-04T17:06:59.770Z",
+    "reason": "budget",
+    "cost": null,
+    "steps": 14,
+    "test": true
+  },
+  {
+    "id": "x-1476275a-f3a",
+    "title": "宇宙",
+    "status": "done",
+    "startedAt": "2026-12-04T16:38:31.485Z",
+    "endedAt": "2026-12-04T16:39:45.881Z",
+    "reason": "done",
+    "cost": null,
+    "steps": 7
+  },
+  {
+    "id": "x-17767c0b-ccc",
+    "title": "我们最近聊过什么让我印象深的事",
+    "status": "done",
+    "startedAt": "2026-12-04T16:33:28.637Z",
+    "endedAt": "2026-12-04T16:35:06.231Z",
+    "reason": "done",
+    "cost": null,
+    "steps": 8
+  },
+  {
+    "id": "x-21571ee1-16d",
+    "title": "我们最近聊过什么让我印象深的事",
+    "status": "done",
+    "startedAt": "2026-12-04T16:30:58.878Z",
+    "endedAt": "2026-12-04T16:33:28.617Z",
+    "reason": "budget",
+    "cost": null,
+    "steps": 17
+  },
+  {
+    "id": "x-5319f5a6-789",
+    "title": "我们最近聊过什么让我印象深的事",
+    "status": "done",
+    "startedAt": "2026-12-04T16:28:58.056Z",
+    "endedAt": "2026-12-04T16:30:21.593Z",
+    "reason": "self-judged",
+    "cost": null,
+    "steps": 8.05
+  },
+  {
     "id": "x-99a8d0ee-60e",
     "title": "顺着关键词：意犹未尽，在历史记录里搜索，了解来龙去脉",
     "status": "done",

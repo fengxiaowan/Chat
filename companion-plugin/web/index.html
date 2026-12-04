@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>闲聊</title>
-<link rel="stylesheet" href="/liao/style.css?v=20261204ttsretry">
+<link rel="stylesheet" href="/liao/style.css?v=20261205keymem">
 </head>
 <body>
 <div class="companion-layout" id="companion-layout">
@@ -130,6 +130,10 @@
         <span class="explore-title">探索</span>
         <span id="explore-status" class="explore-status"></span>
         <button id="explore-stop" class="explore-btn" title="叫她回来" hidden>■</button>
+      </div>
+      <div class="explore-mode-switch" role="tablist" aria-label="探索方式">
+        <button type="button" class="explore-mode-opt active" data-mode="web">上网</button>
+        <button type="button" class="explore-mode-opt" data-mode="inner">内观</button>
       </div>
       <textarea id="explore-direction" class="explore-direction"
         placeholder="想让她往哪儿走？（留空就是完全自由探索）"></textarea>
@@ -331,8 +335,8 @@
 <link rel="stylesheet" href="/liao/vendor/maplibre-gl.css">
 <script src="/liao/vendor/maplibre-gl.js?v=20261127fog2"></script>
 <script src="/liao/walkmap.js?v=20261130explore"></script>
-<script src="/liao/explore.js?v=20261204ttsretry"></script>
-<script src="/liao/app.js?v=20261204ttsretry"></script>
+<script src="/liao/explore.js?v=20261205keymem"></script>
+<script src="/liao/app.js?v=20261205keymem"></script>
 <script>
   // 华为浏览器切回时可能回收页面进程；缓存页面壳，恢复后先把本地对话画出来。
   if ('serviceWorker' in navigator) {

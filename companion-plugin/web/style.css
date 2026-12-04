@@ -783,6 +783,32 @@ header {
 .bubble { position: relative; }
 .row .bubble-quote-btn { right: -22px; }
 .row.mine .bubble-quote-btn { right: auto; left: -22px; }
+
+/* 重下语音按钮：在引用按钮的更外侧；同样默认隐藏、悬停浮现；只在她的气泡上出现 */
+.bubble-retry-btn {
+  position: absolute;
+  top: 50%;
+  right: -44px;
+  transform: translateY(-50%);
+  opacity: 0;
+  border: 0;
+  background: transparent;
+  color: #b5b5b5;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+  transition: opacity .15s ease;
+}
+.row:hover .bubble-retry-btn { opacity: .55; }
+/* 手机上「长按」时和引用按钮同样浮现（touch 设备没有 hover） */
+.bubble-retry-btn.show { opacity: .55; }
+.bubble-retry-btn.spinning { opacity: .9; animation: tts-spin .8s linear infinite; }
+@keyframes tts-spin { from { transform: translateY(-50%) rotate(0deg); } to { transform: translateY(-50%) rotate(360deg); } }
+/* 这句读不出来时给气泡一个淡提示边 */
+.bubble.tts-bad { box-shadow: 0 0 0 1px rgba(214, 120, 90, .55) inset; }
 @keyframes pop { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 
 .bubble {

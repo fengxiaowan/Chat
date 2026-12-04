@@ -3497,15 +3497,17 @@ function scheduleTts(task) {
   return run
 }
 
-async function synthTts(text) {
+async function synthTts(text, opts = {}) {
   const voice = ttsVoice()
   const rate = ttsRate()
   text = stripKaomoji(text)
   const hash = createHash('sha256').update(voice + '\n' + rate + '\n' + text).digest('hex')
   const mp3 = new URL(hash + '.mp3', TTS_URL)
+  // fresh=1：强制重新生成（覆盖旧文件）。用来作废“坏了却永久复用”的缓存。
+  if (opts.fresh) { try { rmSync(mp3, { force: true }) } catch {} }
   if (existsSync(mp3)) return mp3
   const old = TTS_INFLIGHT.get(hash)
-  if (old) return old
+  if (old && !opts.fresh) return old
   const job = scheduleTts(async () => {
     // 排队期间可能已经被别的请求生成了，再查一次避免重复生成
     if (existsSync(mp3)) return mp3
@@ -3759,10 +3761,15 @@ async function serveGet(request) {
   if (path === `${BASE}/tts`) {
     const text = (url.searchParams.get('text') || '').trim()
     if (!text || text.length > 300) return jsonResponse({ error: 'bad text' }, 400)
+    const fresh = url.searchParams.get('fresh') === '1'
     try {
-      const mp3 = await synthTts(text)
+      const mp3 = await synthTts(text, { fresh })
       return new Response(readFileSync(mp3), {
-        headers: { 'content-type': 'audio/mpeg', 'cache-control': 'public, max-age=604800' },
+        // fresh 时绝不缓存；平时改成 no-cache（每次回服务器校验），避免坏音频被浏览器赖 7 天
+        headers: {
+          'content-type': 'audio/mpeg',
+          'cache-control': fresh ? 'no-store' : 'no-cache',
+        },
       })
     } catch (error) {
       return jsonResponse({ error: String((error && error.message) || error).slice(0, 160) }, 500)

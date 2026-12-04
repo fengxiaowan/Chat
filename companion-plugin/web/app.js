@@ -2244,9 +2244,13 @@
       const url = BASE + '/tts?text=' + encodeURIComponent(key);
       fetch(url, { credentials: 'same-origin', signal: ctl.signal })
         .then((r) => (r.ok ? r.blob() : null))
-        .then((blob) => {
+        .then(async (blob) => {
           if (blob && blob.size > 0) {
-            ttsPrefetch.set(key, URL.createObjectURL(blob));
+            // 只有明显偏小（疑似半截）才判坏；不要用 canDecode 否决（部分浏览器会误判 mp3）。
+            // 真坏到播不出，播放器的 error 会触发一次 fresh 重拉。
+            if (blob.size < 500) { ttsPrefetch.set(key, ''); return }
+            const url2 = URL.createObjectURL(blob);
+            ttsPrefetch.set(key, url2);
             // 防止无限增长：超过 60 条就丢掉最早的
             if (ttsPrefetch.size > 60) {
               for (const [k, v] of ttsPrefetch) {
@@ -2282,7 +2286,14 @@
       ttsAudio = document.createElement('audio');
       ttsAudio.preload = 'auto';
       ttsAudio.addEventListener('ended', () => finishPlay());
-      ttsAudio.addEventListener('error', () => finishPlay());
+      ttsAudio.addEventListener('error', () => {
+        // 播放中途出错（多半是坏缓存/半截音频）：自动重拉一次再播，别静默吞掉。
+        // blob:/fresh 也可能坏，不因它是“新的”就跳过重试；forceFreshThen 内部有 10 秒去重防死循环。
+        const el = playingEl;
+        const txt = el && el.dataset ? el.dataset.ttsText : '';
+        if (txt) forceFreshThen(txt, ttsAudio, el);
+        else finishPlay();
+      });
     }
     return ttsAudio;
   }
@@ -2332,6 +2343,8 @@
     const key = String(text || '').trim();
     const ready = ttsPrefetch.get(key);
     if (typeof ready === 'string') {
+      // 空字符串 = 已知这版是坏的，别用；走网络 fresh 重取
+      if (!ready) { forceFreshThen(key, a, bubbleEl); return }
       // 预取好了：本地 blob，零网络等待
       a.src = ready;
       a.play().catch(() => { finishPlay(); });
@@ -2359,13 +2372,95 @@
     const t0 = Date.now();
     const tick = () => {
       const v = ttsPrefetch.get(key);
-      if (typeof v === 'string') return cb(v);
+      if (typeof v === 'string' && v) return cb(v);      // 有可用的 blob
+      if (typeof v === 'string' && !v) return cb(null);  // 已知坏标记：走普通请求
       if (!ttsPrefetch.has(key)) return cb(null);
       if (Date.now() - t0 > 8000) return cb(null);
       setTimeout(tick, 60);
     };
     tick();
   }
+  // 强制重新下载某一句语音：绕过浏览器缓存 + 让后端重新生成，校验能解码后再用。
+  // 成功返回可播放的 blob URL；失败返回 ''。
+  async function redownloadTts(key, opts = {}) {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 25000);
+    try {
+      // 显式用相对路径 + 当前 origin，避免页面 URL 里若带 user:pass@ 时 fetch 抛
+      // “Request cannot be constructed from a URL that includes credentials”。
+      const safeBase = location.origin + BASE;
+      const r = await fetch(safeBase + '/tts?text=' + encodeURIComponent(key) + '&fresh=1&_=' + Date.now(), {
+        cache: 'no-store', credentials: 'same-origin', signal: ctl.signal,
+      });
+      if (!r.ok) throw new Error('http ' + r.status);
+      const blob = await r.blob();
+      if (!blob || blob.size < 500) throw new Error('empty');
+      const url = URL.createObjectURL(blob);
+      // 注意：不在这里用 canDecode 否决。某些浏览器/无头环境解不了 mp3 会误判为坏，
+      // 把“刚下好的好文件”也丢掉。下载本身成功（完整 blob）就先接受，真播不出来由播放器
+      // 的 error 事件兜底（有 10 秒去重防死循环）。
+      // 替换预取缓存里的旧值（坏的/旧的）
+      const prev = ttsPrefetch.get(key);
+      if (typeof prev === 'string' && prev) { try { URL.revokeObjectURL(prev) } catch {} }
+      ttsPrefetch.set(key, url);
+      return url;
+    } catch (e) {
+      if (opts.markBad) ttsPrefetch.set(key, ''); // 标记这一版坏，别再自动用
+      try { console.warn('[tts] 重下失败', String(key).slice(0, 20), String((e && e.message) || e)) } catch {}
+      return '';
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  // 播放时发现是坏的就自动重拉一次再播（用户不用点）。
+  let lastAutoFresh = { key: '', at: 0 };
+  function forceFreshThen(key, audio, bubbleEl) {
+    const now = Date.now();
+    if (lastAutoFresh.key === key && now - lastAutoFresh.at < 10000) { markBubbleBad(bubbleEl); finishPlay(); return }
+    lastAutoFresh = { key, at: now };
+    redownloadTts(key, { markBad: false }).then((url) => {
+      if (!url) { markBubbleBad(bubbleEl); finishPlay(); return }
+      if (bubbleEl && playingEl !== bubbleEl) return
+      audio.src = url;
+      audio.play().catch(() => { markBubbleBad(bubbleEl); finishPlay(); });
+    });
+  }
+
+  function markBubbleBad(bubbleEl) {
+    if (!bubbleEl) return
+    bubbleEl.classList.add('tts-bad')
+    bubbleEl.title = '这句没读出来，点右边的 ↻ 重下'
+  }
+
+  // 点 ↻：转起来 → 强制重下 → 转完停下并播放一次。
+  async function retryBubbleTts(text, bubbleEl, btn) {
+    const key = String(text || '').trim()
+    if (!key) return
+    if (btn.classList.contains('spinning')) return
+    btn.classList.add('spinning')
+    bubbleEl.classList.remove('tts-bad')
+    try {
+      const url = await redownloadTts(key, { markBad: false })
+      if (url) {
+        // 重下成功：直接用新的播一次
+        const a = getAudio()
+        try { a.pause() } catch {}
+        stopAllTts()
+        playingEl = bubbleEl
+        bubbleEl.classList.add('playing')
+        avatarState('speaking')
+        a.muted = false
+        a.src = url
+        a.play().catch(() => { markBubbleBad(bubbleEl); finishPlay() })
+      } else {
+        markBubbleBad(bubbleEl)
+      }
+    } finally {
+      btn.classList.remove('spinning')
+    }
+  }
+
   function toggleBubble(text, bubbleEl) {
     if (playingEl === bubbleEl && ttsAudio && !ttsAudio.paused) {
       stopAllTts();
@@ -2427,6 +2522,17 @@
       });
       b.addEventListener('touchend', () => clearTimeout(longTimer));
       b.addEventListener('touchmove', () => clearTimeout(longTimer));
+      // 手机上把重下按钮一起亮出来（和引用按钮同一时机），方便点 ↻
+      b.addEventListener('touchstart', () => {
+        const re = b.querySelector('.bubble-retry-btn');
+        if (re) re.classList.add('show');
+      }, { passive: true });
+      b.addEventListener('touchend', () => {
+        setTimeout(() => {
+          const re = b.querySelector('.bubble-retry-btn');
+          if (re && !re.classList.contains('spinning')) re.classList.remove('show');
+        }, 2500);
+      }, { passive: true });
     }
     // 引用块：像微信一样显示被引用的原文
     if (meta && typeof meta.quote === 'string' && meta.quote) {
@@ -2501,7 +2607,20 @@
     if (role === 'assistant' && !DEL.on) {
       b.classList.add('tts');
       b.title = '点击朗读 / 再点停止';
+      b.dataset.ttsText = String(text || '');
       b.addEventListener('click', () => toggleBubble(text, b));
+      // 重下这句语音：放在引用按钮右边，显示时机与引用按钮一致（悬停/长按），
+      // 只在「她的话」上有。点击后转圈直到下载完成。
+      const re = document.createElement('button');
+      re.type = 'button';
+      re.className = 'bubble-retry-btn';
+      re.title = '重新下载这句语音';
+      re.textContent = '↻';
+      re.addEventListener('click', (e) => {
+        e.stopPropagation();
+        retryBubbleTts(text, b, re);
+      });
+      b.appendChild(re);
     }
     row.appendChild(b);
     // 引用按钮放在气泡内部，靠气泡定位，避免被 flex 推到窗口边缘

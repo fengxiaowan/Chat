@@ -1,5 +1,25 @@
 [
   {
+    "id": "x-99a8d0ee-60e",
+    "title": "顺着关键词：意犹未尽，在历史记录里搜索，了解来龙去脉",
+    "status": "done",
+    "startedAt": "2026-12-04T05:00:39.379Z",
+    "endedAt": "2026-12-04T05:08:29.264Z",
+    "reason": "parse-fail",
+    "cost": null,
+    "steps": 6
+  },
+  {
+    "id": "x-e08fd956-627",
+    "title": "不上网，只看聊天历史记录",
+    "status": "done",
+    "startedAt": "2026-12-04T04:57:22.569Z",
+    "endedAt": "2026-12-04T04:58:05.124Z",
+    "reason": "error",
+    "cost": null,
+    "steps": 0
+  },
+  {
     "id": "x-1a2b15fd-72b",
     "title": "有没有多模态模型是在编码层就把不同模态混在一起学、而不是各自编码完再对齐的，具体",
     "status": "done",

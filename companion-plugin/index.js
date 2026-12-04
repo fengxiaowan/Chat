@@ -44,6 +44,8 @@ const DOCS_DIR = fileURLToPath(new URL('./docs/', DATA_URL))
 const EXPLORE_DOCS_DIR = fileURLToPath(new URL('./explore-docs/', DATA_URL))
 const SHELF_DIR = fileURLToPath(new URL('./shelf/', DATA_URL))
 const SHELF_STATE_URL = new URL('shelf-state.json', DATA_URL)
+// 「主对话」指针：钉住用户真正的那段聊天。测试/工具永远不许把 current 从它挪走。
+const PRIMARY_URL = new URL('primary-thread.json', DATA_URL)
 const EPISODES_URL = new URL('episodes.json', MEMORY_URL)
 const STATE_URL = new URL('state.json', MEMORY_URL)
 const FACTS_URL = new URL('facts.json', MEMORY_URL)
@@ -1184,7 +1186,19 @@ function saveThread(body) {
     },
     { segMax: threadMaxMessages() },
   )
-  writeJsonUrl(CURRENT_URL, { threadId })
+  // 主对话保护：只有当 primary 还没钉住、或这次存的正好是 primary 时，才允许更新 current 指针。
+  // 这样测试/工具里存任何临时对话（threadId 与 primary 不同），都不会把用户正在用的对话切走。
+  {
+    const pid = ensurePrimary()
+    if (!pid) {
+      // 还没有主对话：把这次当成主对话钉下来（通常是用户第一次正常聊）
+      writePrimaryId(threadId)
+      writeJsonUrl(CURRENT_URL, { threadId })
+    } else if (pid === threadId) {
+      writeJsonUrl(CURRENT_URL, { threadId })
+    }
+    // pid !== threadId：临时/测试对话，只落盘它自己，绝不碰 current
+  }
   // 只回读最近一小段给调用方；事件卡压缩走增量，绝不在这里拼全量（否则每次保存都卡 ~2 秒）。
   const recent = THREAD_STORE.readRecentMessages(THREADS_DIR, threadId, 80)
   return {
@@ -1204,6 +1218,39 @@ function loadCurrent() {
   const id = safeId(pointer.threadId)
   if (!id) return null
   return readThread(id)
+}
+
+// ---------- 主对话保护 ----------
+// 目的：无论在测试/工具里怎么存临时对话，都不能把用户的 current 指针从「主对话」挪走。
+// 机制不依赖人记得：saveThread 里硬性拦截 + 服务启动时自愈。
+function readPrimaryId() {
+  try {
+    const d = readJsonUrl(PRIMARY_URL, null)
+    return d && safeId(d.threadId) ? safeId(d.threadId) : ''
+  } catch { return '' }
+}
+function writePrimaryId(id) {
+  const sid = safeId(id)
+  if (!sid) return
+  try { writeJsonUrl(PRIMARY_URL, { threadId: sid, pinnedAt: new Date().toISOString() }) } catch {}
+}
+// 确保 primary 已记录：只认「之前钉过的」或「当前指针指向的、有内容的对话」。
+// 绝不把测试临时对话（没被 current 指过）当成 primary。
+function ensurePrimary() {
+  let pid = readPrimaryId()
+  if (pid) return pid
+  const pointer = readJsonUrl(CURRENT_URL, null)
+  const cur = pointer && safeId(pointer.threadId)
+  if (!cur) return ''
+  // 只有当前指针指向的对话确实有消息，才把它当成主对话钉下来
+  try {
+    const t = readThread(cur)
+    if (t && Array.isArray(t.messages) && t.messages.length > 0) {
+      writePrimaryId(cur)
+      return cur
+    }
+  } catch {}
+  return ''
 }
 
 function listThreads() {
@@ -3789,6 +3836,17 @@ export function apply(ctx) {
   ensureDirs()
   // 上次没跑完的探索：标成 interrupted，等用户决定要不要生成残稿
   try { recoverInterrupted() } catch {}
+  // 主对话自愈：每次启动都把 current 指回「主对话」。哪怕上次被测试/工具切走、或进程中途崩了，
+  // 重启即归位——不依赖任何人记得去改。
+  try {
+    const pid = ensurePrimary()
+    if (pid) {
+      const pointer = readJsonUrl(CURRENT_URL, null)
+      if (!pointer || safeId(pointer.threadId) !== pid) {
+        writeJsonUrl(CURRENT_URL, { threadId: pid })
+      }
+    }
+  } catch {}
   // 预热去重键集：启动时先建好当前 thread 的 keyset，避免重启后第一条消息卡 2 秒。
   try {
     const pointer = readJsonUrl(CURRENT_URL, null)

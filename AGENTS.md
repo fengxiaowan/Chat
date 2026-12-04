@@ -32,3 +32,19 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "C:\Users\lyy44\Documents\de
 
 - 本规则是对「干活 agent」生效的，跟聊天陪伴的「小喵」人格是两套独立系统，互不影响。
 - 不要在聊天陪伴插件（companion 目录）里加任何「提醒」相关规则。
+
+## 绝不许动用户的「主对话」指针（硬规则）
+
+companion 的 `data/current.json` 指向用户正在聊的那段主对话。**任何测试、脚本、调试都绝不能把它切走**，否则用户会突然"历史没了、变成一个小对话"。
+
+已经做了代码级保护，你不必依赖记忆：
+
+- `data/primary-thread.json` 钉着主对话 id；`saveThread` 只允许把 `current` 写给 primary，写其它 threadId（测试用的临时对话）时**不碰 current**。
+- 服务每次启动会自愈：把 `current` 强制拉回 primary。
+
+所以你做联调/自测时：
+
+1. 用**临时 threadId**（例如 `zz-test-*`）调 `/save` 或建临时对话，**不要用主对话的 id**。
+2. 测完把临时 thread 目录移出 `data/threads/`（挪到 `data/threads-backup/` 即可，别直接删）。
+3. **不要手动改 `data/current.json` 或 `data/primary-thread.json`**。如果确实要切主对话（比如用户要求合并/换对话），先跟用户确认。
+4. 如果你的操作可能影响主对话（迁移、合并、批量改动），先备份到 `data/threads-backup/` 再动手。

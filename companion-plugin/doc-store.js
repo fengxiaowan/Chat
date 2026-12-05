@@ -20,7 +20,9 @@ import {
 import { join } from 'node:path'
 import { createHash } from 'node:crypto'
 
-export const DOC_CHUNK = 4000
+// 每「页」多少字，同时也是「长文本」的判定粒度：1000 字以上就算可能需要翻页的长文，
+// 不再等到 4000 字才当成多页（之前 2989 字被算成 1 页，她读完那一页就以为读完了）。
+export const DOC_CHUNK = 1000
 
 function safeId(id) {
   return String(id || '').replace(/[^A-Za-z0-9_-]/g, '')

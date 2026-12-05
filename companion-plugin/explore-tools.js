@@ -19,6 +19,9 @@ import { inflateRawSync, inflateSync, gunzipSync } from 'node:zlib'
 // fetch_page 不再一次性截断长文，而是把全文存进文档库，返回第一块 + 文档 id。
 // 这样长文（英文综述那种）她可以自己翻页、自己搜关键词，不用我替她判断哪段重要。
 const DOCS_DIR = fileURLToPath(new URL('./data/explore-docs/', import.meta.url))
+// 聊天里「甩来的文件/大文本」存的是 data/docs/（id 带 d- 前缀）。探索的 read_doc / find_in_doc
+// 也要能翻到这些，否则对方甩来的长文她翻不了页。加一层回退：先查 explore-docs，再查 data/docs。
+const MAIN_DOCS_DIR = fileURLToPath(new URL('./data/docs/', import.meta.url))
 function ensureDocsDir() { try { mkdirSync(DOCS_DIR, { recursive: true }) } catch {} }
 
 function saveDoc(url, fullText) {
@@ -37,7 +40,21 @@ function loadDoc(id) {
   } catch { return null }
 }
 
-const DOC_CHUNK = 4000   // 每次翻一页给多少字
+// 优先读探索自己存的文档（explore-docs），读不到再回退读聊天甩来的文档库（data/docs）。
+// 两个库的 JSON 都有 text 字段，翻页/搜词逻辑能通用；data/docs 的文件名保留 d- 前缀。
+function loadDocAnywhere(id) {
+  const sid = String(id || '')
+  const fromExplore = loadDoc(sid)
+  if (fromExplore) return fromExplore
+  try {
+    const key = sid.replace(/[^A-Za-z0-9_-]/g, '')
+    if (!key) return null
+    const d = JSON.parse(readFileSync(joinPath(MAIN_DOCS_DIR, key + '.json'), 'utf8'))
+    return d && typeof d.text === 'string' ? d : null
+  } catch { return null }
+}
+
+const DOC_CHUNK = 1000   // 每次翻一页给多少字（和 doc-store 保持一致：1000 字以上就算多页长文）
 
 // 对方贴来的全文，也存成可翻文档（和 fetch_page 长文同一套）。
 // 之前把贴文截到 6000 字，长论文后半段直接被砍掉，她会误以为读完了。
@@ -890,7 +907,7 @@ export async function searchThreadsTool(args, deps) {
 export async function readDoc(args) {
   const id = String((args && args.id) || '').trim()
   const page = Math.max(1, Number((args && args.page) || 1) || 1)
-  const doc = loadDoc(id)
+  const doc = loadDocAnywhere(id)
   if (!doc) return { text: '（找不到这个文档，可能已经失效了。重新 fetch_page 打开一次即可。）' }
   const pages = Math.max(1, Math.ceil(doc.text.length / DOC_CHUNK))
   if (page > pages) return { text: '（这篇只有 ' + pages + ' 页，你要的第 ' + page + ' 页超出去了。）', meta: { docId: id, pages } }
@@ -900,7 +917,7 @@ export async function readDoc(args) {
   if (page > 1) nav.push('上一页 read_doc({"id":"' + id + '","page":' + (page - 1) + '})')
   if (page < pages) nav.push('下一页 read_doc({"id":"' + id + '","page":' + (page + 1) + '})')
   return {
-    text: '【第 ' + page + '/' + pages + ' 页 · ' + doc.url + '】\n' + chunk +
+    text: '【第 ' + page + '/' + pages + ' 页 · ' + (doc.url || doc.name || doc.source || '') + '】\n' + chunk +
       (nav.length ? '\n\n（' + nav.join('；') + '）' : ''),
     meta: { docId: id, page, pages },
   }
@@ -911,7 +928,7 @@ export async function findInDoc(args) {
   const id = String((args && args.id) || '').trim()
   const q = String((args && args.query) || '').trim().slice(0, 60)
   if (!q) return { text: '（没给要搜的词）' }
-  const doc = loadDoc(id)
+  const doc = loadDocAnywhere(id)
   if (!doc) return { text: '（找不到这个文档，可能已经失效了。重新 fetch_page 打开一次。）' }
   const text = doc.text
   const lower = text.toLowerCase()

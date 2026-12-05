@@ -3494,9 +3494,12 @@
     const quoteShelf = pendingQuote && pendingQuote.shelf ? pendingQuote.shelf : null;
     if (!text && !images.length && !docs.length && !quoteText) return;
 
-    // 超长纯文本：先问一句要不要当文档读（只有「不附图片、不附文件」时才问）
-    const BIG_TEXT_LIMIT = Number(localStorage.getItem('companion.bigTextLimit') || 2500)
-    if (text.length >= BIG_TEXT_LIMIT && !images.length && !docs.length) {
+    // 【已断开】聊天框粘贴大文本自动转文档：用户反馈不好用，暂时关闭，不再判定纯文本。
+    // 代码原样保留，日后要恢复把 BIG_TEXT_AS_DOC_ENABLED 改回 true 即可。
+    // （注意：通过「附件」上传文件走的是另一条路，不受这里影响。）
+    const BIG_TEXT_AS_DOC_ENABLED = false
+    const BIG_TEXT_LIMIT = Number(localStorage.getItem('companion.bigTextLimit') || 1000)
+    if (BIG_TEXT_AS_DOC_ENABLED && text.length >= BIG_TEXT_LIMIT && !images.length && !docs.length) {
       const asDoc = confirm('这段有 ' + text.length + ' 字，比较长。\n\n要把她当“文档”读吗？\n· 确定：存成文档，聊天里只留引用（不占聊天记录）\n· 取消：照常发进聊天记录')
       if (asDoc) {
         setStatus('存文档…', false)

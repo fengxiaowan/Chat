@@ -177,7 +177,7 @@ function saveSession(meta) {
   upsertIndex(meta)
 }
 
-export function createSession({ direction = '', budget = {}, chatContext = [], mode = 'web', test = false } = {}) {
+export function createSession({ direction = '', budget = {}, chatContext = [], mode = 'web', test = false, docRefs = [] } = {}) {
   ensureDirs()
   const id = 'x-' + randomUUID().slice(0, 12)
   const now = new Date().toISOString()
@@ -200,6 +200,8 @@ export function createSession({ direction = '', budget = {}, chatContext = [], m
       .map((m) => ({ role: m.role === 'user' ? 'user' : 'assistant', content: String(m.content || '').slice(0, 300) }))
       .filter((m) => m.content)
       .slice(-10),
+    // 对方最近甩来的文档（甩文件存 data/docs），探索里可 read_doc 翻页读。
+    docRefs: (Array.isArray(docRefs) ? docRefs : []).slice(0, 2),
     card: null,
   }
   saveSession(meta)
@@ -326,7 +328,9 @@ function stepSystemPrompt(toolsDesc, mode = 'web') {
     '· 如果这事跟你们之间聊过的有关，先用 search_threads 翻旧对话原文，',
     '  那里的原话往往比任何理论都更能回答「我们当时到底怎么说的」。',
     '· fetch_page 打开长文（论文、综述）时，只会先给你第一页和文档 id。别以为「只读到开头」——',
-    '  继续读用 read_doc，想找某段用 find_in_doc 搜关键词。长文按需翻，不用一次读完。',
+    '  继续读用 read_doc（第 1 页 → 第 2 页 → …一页页翻），想找某段用 find_in_doc 搜关键词。',
+    '  只是顺带查资料时，长文按需翻、够用就停；但对方明确让你「读完／看懂／复述／讲讲这篇」时，',
+    '  必须真的翻到最后一页再总结，不能只读第 1 页就当作读完了。',
     '· 判断自己「读完了」要诚实：如果文档写着「共 N 页」，你只读了第 1 页或摘要，就不算读完。',
     '  要么真的用 read_doc 翻到你要的论证/结论，要么用 find_in_doc 定位到关键段，要么老实说「只读到开头」。',
     '  别把摘要当成全文、也别把第一页当成结尾——那是最容易骗自己的地方。',
@@ -421,6 +425,21 @@ function stepUserPrompt(meta, recentSteps) {
     if (meta.injectedFor) parts.push('（页面：' + String(meta.injectedFor).slice(0, 200) + '）')
     parts.push(String(meta.injectedText).slice(0, 6000))
     parts.push('（这是对方替你打开看到的真实正文，直接用，别再去找这个页面了。）')
+  }
+
+  // 对方最近甩来的文档（聊天里甩文件，存 data/docs）：出门前让她知道有这篇可翻。
+  // 不强制读——只有当这次出门的目的就是要读它时，才用 read_doc 翻页、find_in_doc 搜词。
+  if (Array.isArray(meta.docRefs) && meta.docRefs.length) {
+    for (const d of meta.docRefs) {
+      parts.push('')
+      parts.push('【对方之前甩给你一份文档：《' + d.name + '》，约 ' + d.chars + ' 字 / 共 ' + d.pages + ' 页】')
+      parts.push('· 读它：read_doc({"id":"' + d.docId + '","page":1})')
+      if (d.pages > 1) {
+        parts.push('· 这篇是多页长文：读完第 1 页若还没读到你要的/还没读完，就接着 read_doc({"id":"' + d.docId + '","page":2})，一页页往下翻，直到读完整或够用。')
+        parts.push('· 只读了第 1 页、后面还有 ' + (d.pages - 1) + ' 页没读时，不许说「读完了」。')
+      }
+      parts.push('· 想找某段：find_in_doc({"id":"' + d.docId + '","query":"关键词"})')
+    }
   }
 
   // 出门前已有的探索历史：跨趟保留，防止重复搜同一件事、把看过的材料当新的、

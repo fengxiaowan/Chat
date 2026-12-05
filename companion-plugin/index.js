@@ -1672,11 +1672,16 @@ function buildDocBlock(docs, query) {
       excerpt = String(page.text || '').slice(0, 800)
       where = `第 1/${pages} 页开头`
     }
+    // 1000 字以上就算「可能要翻页的长文」：明确告诉她共几页、只看到第 1 页开头，
+    // 并给她一条能真的读下去的出路（单行「探索：」→ 出门用 read_doc 逐页翻）。
+    const readHint = chars >= 1000
+      ? `\n（这篇约 ${chars} 字、共 ${pages} 页，你只看到第 1 页开头，没读完。想看后面的：单独写一行「探索：读一下对方甩来的《${name}》，一页页读完」；对方点了确认你就能出门用 read_doc 一页页翻下去。别只停在开头就说自己读完了。）`
+      : ''
     parts.push(
       `【对方甩给你一份文档：《${name}》，约 ${chars} 字 / ${pages} 页】\n` +
-      `（你只看到摘要和一小段，不是全文；别假装读完整篇，拿不准就说没看到那部分。）\n` +
+      `（你只看到第 1/${pages} 页的开头一小段，不是全文；别假装读完整篇，拿不准就说没看到那部分。）\n` +
       (summary ? `摘要/开头：${summary.slice(0, 600)}\n` : '') +
-      `相关片段（${where}）：\n${excerpt}`,
+      `相关片段（${where}）：\n${excerpt}` + readHint,
     )
   }
   return parts.join('\n\n')
@@ -3282,7 +3287,9 @@ function explorePersona(session) {
 }
 
 // 内观模式只允许「翻自己」的工具；联网类一律不给（代码级保证不上网）。
-const INNER_TOOL_NAMES = ['recall', 'search_memory', 'list_threads', 'read_thread', 'read_thread_page', 'search_threads', 'note']
+// 内观模式不联网，但「读对方甩来的文档」不依赖网络，也得有 read_doc/find_in_doc，
+// 否则内观时她翻不了对方给的稿子。
+const INNER_TOOL_NAMES = ['recall', 'search_memory', 'list_threads', 'read_thread', 'read_thread_page', 'search_threads', 'read_doc', 'find_in_doc', 'note']
 
 function exploreDeps(ctx, mode = 'web') {
   let tools = EXPLORE_TOOLS
@@ -3382,7 +3389,22 @@ async function exploreStart(ctx, req, res) {
   const chatContext = Array.isArray(body && body.chatContext) ? body.chatContext : []
   const mode = String((body && body.mode) || 'web') === 'inner' ? 'inner' : 'web'
   const isTest = !!(body && body.test)
-  const meta = createSession({ direction, budget: body && body.budget, chatContext, mode, test: isTest })
+  // 对方最近甩来的文档：带进探索，让她能 read_doc 翻页读（甩文件存 data/docs，read_doc 已能回退读到）。
+  let docRefs = []
+  try {
+    const stored = loadCurrent()
+    for (const r of recentDocRefs(stored && stored.messages)) {
+      const doc = DOC_STORE.loadDoc(DOCS_DIR, EXPLORE_DOCS_DIR, r && r.docId)
+      if (!doc) continue
+      docRefs.push({
+        docId: r.docId,
+        name: String((r && r.name) || doc.name || '文档').slice(0, 80),
+        chars: doc.text.length,
+        pages: Math.max(1, Math.ceil(doc.text.length / DOC_STORE.DOC_CHUNK)),
+      })
+    }
+  } catch {}
+  const meta = createSession({ direction, budget: body && body.budget, chatContext, mode, test: isTest, docRefs })
   openSse(res)
 
   const onEvent = (type, payload) => sse(res, { type, ...payload })

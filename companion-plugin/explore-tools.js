@@ -769,10 +769,16 @@ export async function searchMemory(args, deps) {
     const mem = deps.loadMemory()
     const terms = q.split(/\s+/).filter(Boolean)
     const hits = []
-    for (const e of (mem.episodes || [])) {
+    // 三层一起搜：L1 近期事件卡 + L2 周归纳 + L3 月印象（早期记忆沉降后仍在 weekly/monthly 里）
+    const pool = [
+      ...(mem.episodes || []).map((e) => ({ kind: '事件卡', theme: e.theme, content: e.content, keywords: e.keywords, ts: e.ts })),
+      ...(mem.weekly || []).map((w) => ({ kind: '周归纳', theme: '一周：' + String(w.day || ''), content: w.raw || (w.themes || []).join('、'), keywords: w.themes, ts: w.day ? new Date(w.day + 'T00:00:00').toISOString() : '' })),
+      ...(mem.monthly || []).map((m) => ({ kind: '月印象', theme: '那段时间：' + String(m.month || ''), content: m.raw || (m.themes || []).join('、'), keywords: m.themes, ts: m.month ? new Date(m.month + '-01T00:00:00').toISOString() : '' })),
+    ]
+    for (const e of pool) {
       const hay = `${e.theme || ''} ${e.content || ''} ${(e.keywords || []).join(' ')}`
       if (terms.some((t) => hay.includes(t))) {
-        hits.push({ kind: '事件卡', text: truncate(`${e.theme || ''}：${e.content || ''}`, 200), ts: e.ts || '' })
+        hits.push({ kind: e.kind, text: truncate(`${e.theme || ''}：${e.content || ''}`, 220), ts: e.ts || '' })
         if (hits.length >= MAX_MEMORY_HITS) break
       }
     }

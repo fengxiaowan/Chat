@@ -3389,21 +3389,26 @@ async function exploreStart(ctx, req, res) {
   const chatContext = Array.isArray(body && body.chatContext) ? body.chatContext : []
   const mode = String((body && body.mode) || 'web') === 'inner' ? 'inner' : 'web'
   const isTest = !!(body && body.test)
-  // 对方最近甩来的文档：带进探索，让她能 read_doc 翻页读（甩文件存 data/docs，read_doc 已能回退读到）。
+  // 【已断开】探索前不再自动把「历史甩来的文档」塞给她读——之前每趟都会从存档抓最近 2 条
+  // docRef（梳理.mm、七十个春天.pdf 这类旧文件），explore.js 提示词又写着「读它 read_doc(...)」，
+  // 害她不管这趟要不要读都白花两步去翻无关旧文。想恢复把开关改回 true。
+  const EXPLORE_INJECT_DOCREFS = false
   let docRefs = []
-  try {
-    const stored = loadCurrent()
-    for (const r of recentDocRefs(stored && stored.messages)) {
-      const doc = DOC_STORE.loadDoc(DOCS_DIR, EXPLORE_DOCS_DIR, r && r.docId)
-      if (!doc) continue
-      docRefs.push({
-        docId: r.docId,
-        name: String((r && r.name) || doc.name || '文档').slice(0, 80),
-        chars: doc.text.length,
-        pages: Math.max(1, Math.ceil(doc.text.length / DOC_STORE.DOC_CHUNK)),
-      })
-    }
-  } catch {}
+  if (EXPLORE_INJECT_DOCREFS) {
+    try {
+      const stored = loadCurrent()
+      for (const r of recentDocRefs(stored && stored.messages)) {
+        const doc = DOC_STORE.loadDoc(DOCS_DIR, EXPLORE_DOCS_DIR, r && r.docId)
+        if (!doc) continue
+        docRefs.push({
+          docId: r.docId,
+          name: String((r && r.name) || doc.name || '文档').slice(0, 80),
+          chars: doc.text.length,
+          pages: Math.max(1, Math.ceil(doc.text.length / DOC_STORE.DOC_CHUNK)),
+        })
+      }
+    } catch {}
+  }
   const meta = createSession({ direction, budget: body && body.budget, chatContext, mode, test: isTest, docRefs })
   openSse(res)
 

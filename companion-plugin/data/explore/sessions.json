@@ -1,5 +1,38 @@
 [
   {
+    "id": "x-f8e4f9a2-707",
+    "title": "市面上已经能买到的可DIY或开放的AI实体陪伴产品，到底有哪些是允许用户接入自研",
+    "status": "done",
+    "startedAt": "2026-12-07T14:27:07.564Z",
+    "endedAt": "2026-12-07T14:30:14.496Z",
+    "reason": "parse-fail",
+    "cost": null,
+    "steps": 9,
+    "test": false
+  },
+  {
+    "id": "x-341f9783-3be",
+    "title": "Claude 的 fable 是不是官方发布的模型，官方文档里把它定位成什么、和",
+    "status": "done",
+    "startedAt": "2026-12-07T11:30:25.486Z",
+    "endedAt": "2026-12-07T11:33:07.642Z",
+    "reason": "error",
+    "cost": null,
+    "steps": 1,
+    "test": false
+  },
+  {
+    "id": "x-0f59c1bd-38c",
+    "title": "Claude 的 fable 到底是什么东西，为什么被说得这么悬，它在美术/生成",
+    "status": "done",
+    "startedAt": "2026-12-07T11:24:43.870Z",
+    "endedAt": "2026-12-07T11:25:41.112Z",
+    "reason": "parse-fail",
+    "cost": null,
+    "steps": 2,
+    "test": false
+  },
+  {
     "id": "x-92e4db83-20c",
     "title": "民间借贷中对方到期不还钱，除了起诉还有哪些法律手段（支付令、诉前财产保全、调解、",
     "status": "done",

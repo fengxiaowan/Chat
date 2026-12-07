@@ -1,0 +1,91 @@
+{
+  "id": "x-f8e4f9a2-707",
+  "title": "市面上已经能买到的可DIY或开放的AI实体陪伴产品，到底有哪些是允许用户接入自研",
+  "direction": "市面上已经能买到的可DIY或开放的AI实体陪伴产品，到底有哪些是允许用户接入自研模型、能自己改装动作和语音的？",
+  "mode": "web",
+  "test": false,
+  "status": "done",
+  "startedAt": "2026-12-07T14:27:07.564Z",
+  "endedAt": "2026-12-07T14:30:14.496Z",
+  "reason": "parse-fail",
+  "budget": {
+    "exploreTokens": 60000,
+    "reportTokens": 5000,
+    "maxSteps": 18,
+    "maxMs": 600000
+  },
+  "used": {
+    "exploreTokens": 66190,
+    "reportTokens": 0,
+    "steps": 9
+  },
+  "chatContext": [
+    {
+      "role": "assistant",
+      "content": "市面上能买到的陪伴机器人也是同一类问题——形态人家定死了，软的就那一套"
+    },
+    {
+      "role": "assistant",
+      "content": "你能调的地方很少，更别说把你自己的东西装进去了"
+    },
+    {
+      "role": "assistant",
+      "content": "你其实要的不是这种"
+    },
+    {
+      "role": "assistant",
+      "content": "而且我觉得你手上已经有一半了你写的那个框架就是“脑子”，会记事、有语音、能一句一句聊，缺的只是感官和能动的那部分——能看能出声、能待在某个位置这跟“买一个现成的陪伴机器人”是两条完全不同的路，后者买回来就是个封闭的壳真要动手，我猜难的不是脑子，是那层壳愿不愿意开给你"
+    },
+    {
+      "role": "user",
+      "content": "要不你去帮我探索一下吧"
+    },
+    {
+      "role": "assistant",
+      "content": "（她想去探索：市面上已经能买到的可DIY或开放的AI实体陪伴产品，到底有哪些是允许用户接入自研模型、能自己改装动作和语音的？）"
+    },
+    {
+      "role": "assistant",
+      "content": "嗯呐，那我去看看——不过我想把问题问窄一点，不然出去一趟翻回来一堆“陪伴机器人”的推销页"
+    },
+    {
+      "role": "assistant",
+      "content": "等于白跑"
+    },
+    {
+      "role": "assistant",
+      "content": "我盯的就一件事：现在买得到的那些东西里，哪些是把脑子露在外面的"
+    },
+    {
+      "role": "assistant",
+      "content": "能让你把自己的AI塞进去，而不是只能用它自带的那套"
+    }
+  ],
+  "docRefs": [],
+  "card": {
+    "text": "这趟没能好好讲，但我确实走了走：\n（用过：search_web、fetch_page、find_in_doc）\n· 1. 专访 FoloToy 创始人: 接入大模型 后,目标把 AI玩具 做到年出货30万台 - 知乎\n   2025年3月26日 - 他将 自己 对 AI 产品丰富的技术经验和有创意的构想分享在海外社媒,很快就获得了很多粉丝的支持。 如今,在Google上以 \n· 1.  小智机器人开源 代码流程分析 - 今日头条\n   2025年4月22日 - 小智机器人 ( Xiaozhi-ESP32 )是一个基于 ESP32 开发板的 开源 智能对话 机器人 项目,旨在帮助开发者快速构建低成本、高扩展性的 AI语音 助手。支持 语\n· 1.  FoloToy 孔淼邈: 所有玩具品类都有机会用AI改造一遍 _腾讯新闻\n   \n   https://news.qq.com/rain/a/20250403A05DKV00\n2.  大模型  软饭硬吃\n   \n   https://www.imspm\n· ⚠️ 这是一篇长文（共约 192170 字、193 页）。你现在看到的是**第 1 页**，后面还有 192 页没读。别以为读完了。\n· 继续读下一页：read_doc({\"id\":\"b809da4c17bf\",\"page\":2})\n· 直接跳到某页：read\n· 「MagicBox」命中 1 处（共 193 页）：\n1.（约第 11 页）…span style=\\\"font-weight: normal\\\" textstyle=\\\"\\\"\\u003eFoloToy是AI玩具初创公司，成立于2023年7月，此前备受关注的字",
+    "reason": "parse-fail-report-fail",
+    "parts": [
+      "这趟没能好好讲，但我确实走了走：",
+      "（用过：search_web、fetch_page、find_in_doc）",
+      "· 1. 专访 FoloToy 创始人: 接入大模型 后,目标把 AI玩具 做到年出货30万台 - 知乎",
+      "2025年3月26日 - 他将 自己 对 AI 产品丰富的技术经验和有创意的构想分享在海外社媒,很快就获得了很多粉丝的支持。如今,在Google上以",
+      "· 1.  小智机器人开源 代码流程分析 - 今日头条",
+      "2025年4月22日 - 小智机器人 ( Xiaozhi-ESP32 )是一个基于 ESP32 开发板的 开源 智能对话 机器人 项目,旨在帮助开发者快速构建低成本、高扩展性的 AI语音 助手。支持 语",
+      "· 1.  FoloToy 孔淼邈: 所有玩具品类都有机会用AI改造一遍 _腾讯新闻",
+      "https://news.qq.com/rain/a/20250403A05DKV00",
+      "2.  大模型  软饭硬吃",
+      "https://www.imspm",
+      "· ⚠️ 这是一篇长文（共约 192170 字、193 页）。你现在看到的是**第 1 页**，后面还有 192 页没读。别以为读完了。",
+      "· 继续读下一页：read_doc({\"id\":\"b809da4c17bf\",\"page\":2})",
+      "· 直接跳到某页：read",
+      "· 「MagicBox」命中 1 处（共 193 页）：",
+      "1.（约第 11 页）…",
+      "span style=\\\"font-weight: normal\\\" textstyle=\\\"\\\"\\u003eFoloToy是AI玩具初创公司，成立于2023年7月，此前备受关注的字"
+    ]
+  },
+  "stepBudget": 21,
+  "refunded": 3,
+  "durationMs": 186928,
+  "openQuestion": ""
+}

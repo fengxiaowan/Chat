@@ -8,11 +8,11 @@
   "maxTokens": 700,
   "temperature": 1,
   "reasoningEffort": "high",
-  "historyTurns": 20,
+  "historyTurns": 30,
   "extractModel": "deepseek-flash",
   "bubbleSoft": 30,
   "bubbleHard": 60,
-  "windowUserTurns": 3,
-  "reelUserTurns": 6,
-  "reelChar": 10
+  "windowUserTurns": 5,
+  "reelUserTurns": 8,
+  "reelChar": 15
 }

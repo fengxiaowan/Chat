@@ -1,5 +1,71 @@
 [
   {
+    "id": "x-8d6edbde-046",
+    "title": "银行贷款利率和主流网贷平台的年化利率、逾期罚息大概各是多少，正常朋友间借款收利息",
+    "status": "done",
+    "startedAt": "2026-12-07T06:55:58.909Z",
+    "endedAt": "2026-12-07T06:57:30.005Z",
+    "reason": "budget",
+    "cost": null,
+    "steps": 11,
+    "test": false
+  },
+  {
+    "id": "x-3fbbc08d-f30",
+    "title": "征信有逾期记录、欠款还清之后，记录多久消除，还能不能在网贷平台重新借出额度？",
+    "status": "done",
+    "startedAt": "2026-12-07T06:44:42.831Z",
+    "endedAt": "2026-12-07T06:46:24.629Z",
+    "reason": "self-judged",
+    "cost": null,
+    "steps": 8.05,
+    "test": false
+  },
+  {
+    "id": "x-3ab6380e-f42",
+    "title": "蛊真人（大爱仙尊）这本书大概讲了什么，方源是个什么样的人，春秋蝉这个设定到底是什",
+    "status": "done",
+    "startedAt": "2026-12-06T19:15:49.970Z",
+    "endedAt": "2026-12-06T19:17:49.745Z",
+    "reason": "budget",
+    "cost": null,
+    "steps": 11,
+    "test": false
+  },
+  {
+    "id": "x-0c46bc61-f66",
+    "title": "全球范围内有没有实证数据表明AI暴露度高的职业里入门岗位和年轻人的就业、收入出现",
+    "status": "done",
+    "startedAt": "2026-12-05T14:20:57.588Z",
+    "endedAt": "2026-12-05T14:23:00.619Z",
+    "reason": "budget",
+    "cost": null,
+    "steps": 12,
+    "test": false
+  },
+  {
+    "id": "x-65b68b3d-4fa",
+    "title": "马斯克那个组队玩暗黑破坏神3的AI，官方报道里说它的输入是怎么产生的，纯靠看屏幕",
+    "status": "done",
+    "startedAt": "2026-12-05T10:05:47.687Z",
+    "endedAt": "2026-12-05T10:07:48.798Z",
+    "reason": "budget",
+    "cost": null,
+    "steps": 12,
+    "test": false
+  },
+  {
+    "id": "x-868caa7f-b21",
+    "title": "马斯克那个能组队玩暗黑破坏神3的AI，是怎么做到接管键盘鼠标、又不被反作弊检测到",
+    "status": "stopped",
+    "startedAt": "2026-12-05T10:04:03.433Z",
+    "endedAt": "2026-12-05T10:04:35.740Z",
+    "reason": "manual",
+    "cost": null,
+    "steps": 3,
+    "test": false
+  },
+  {
     "id": "x-aaac134d-b7f",
     "title": "托腮少女",
     "status": "done",

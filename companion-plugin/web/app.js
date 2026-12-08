@@ -3492,7 +3492,8 @@
     const quoteText = pendingQuote ? pendingQuote.text : '';
     const quoteTs = pendingQuote ? pendingQuote.ts : '';
     const quoteShelf = pendingQuote && pendingQuote.shelf ? pendingQuote.shelf : null;
-    if (!text && !images.length && !docs.length && !quoteText) return;
+    // 空框直接发送/回车 = 发「继续」（什么都不带时才补；带图片/文件/引用时不受影响）
+    if (!text && !images.length && !docs.length && !quoteText) text = '继续';
 
     // 【已断开】聊天框粘贴大文本自动转文档：用户反馈不好用，暂时关闭，不再判定纯文本。
     // 代码原样保留，日后要恢复把 BIG_TEXT_AS_DOC_ENABLED 改回 true 即可。
@@ -4560,7 +4561,9 @@
   if (searchBtn) searchBtn.addEventListener('click', openSearch);
   const closeSearchBtn = $('close-search');
   if (closeSearchBtn) closeSearchBtn.addEventListener('click', closeSearch);
-  if (searchPanel) searchPanel.addEventListener('click', (e) => { if (e.target === searchPanel) closeSearch(); });
+  // 用 mousedown 而不是 click：划词选字时「按下在输入框、松开在遮罩」会把 click 的 target
+  // 判成遮罩导致误关；mousedown 的 target 在划词时是输入框，不会误触，点遮罩空白才关。
+  if (searchPanel) searchPanel.addEventListener('mousedown', (e) => { if (e.target === searchPanel) closeSearch(); });
 
   async function doSearch() {
     if (!searchInput || !searchResults) return;

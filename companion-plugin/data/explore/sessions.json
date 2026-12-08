@@ -1,5 +1,16 @@
 [
   {
+    "id": "x-1dfe5964-e65",
+    "title": "有没有面向零基础、能把大模型接进去并且能先在仿真里跑一遍的开源小机器人项目或教程",
+    "status": "done",
+    "startedAt": "2026-12-08T10:41:55.233Z",
+    "endedAt": "2026-12-08T10:43:49.709Z",
+    "reason": "budget",
+    "cost": null,
+    "steps": 11,
+    "test": false
+  },
+  {
     "id": "x-f8e4f9a2-707",
     "title": "市面上已经能买到的可DIY或开放的AI实体陪伴产品，到底有哪些是允许用户接入自研",
     "status": "done",

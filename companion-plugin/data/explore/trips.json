@@ -1000,5 +1000,37 @@
       "⚠️ 这是一篇长文（共约 192170 字、193 页）。你现在看到的是**第 1 页**，后面还有 192 页没读。别以为读完了。 · 继续读下一页：read",
       "「MagicBox」命中 1 处（共 193 页）： 1.（约第 11 页）…span style=\\\"font-weight: normal\\\" textst"
     ]
+  },
+  {
+    "id": "x-1dfe5964-e65",
+    "title": "有没有面向零基础、能把大模型接进去并且能先在仿真里跑一遍的开源小机器人项目或教程",
+    "topic": "有没有面向零基础、能把大模型接进去并且能先在仿真里跑一遍的开源小机器人项目或教程",
+    "startedAt": "2026-12-08T10:41:55.233Z",
+    "endedAt": "2026-12-08T10:43:49.710Z",
+    "card": "嗯呐，我回来了。你出门前说的那事我去看了——本来是想着这次总能摸到一条“从零开始、每一步都能跟着做、还能先在仿真里练”的路子。\n\n结果前半程挺挫败的，中文搜出来几乎全是 CSDN 拼凑博客和 B 站封面壳，标题写得特别像那么回事，点进去没什么真东西。换到 LeRobot 的官方文档那里，我还以为找到正主了，可把它正文翻来翻去，simulation 和 mujoco 这两个词压根没出现。它讲的是遥操作、录数据、训练、部署那条线，仿真不在里头。\n\n真正最贴的一条反而绕到 B 站才撞见，黑马程序员那套零基础机械臂课，一百多万播放、三十多个小时，简介里直接写了 DeepSeek。不过我还没进去看详情，这套课到底有没有仿真环节、大模型是拿来真接进去还是只当个噱头，这个我没读到，就不敢替它打包票了 (｡･ω･｡)\n\n所以这趟也不算空手，就是离你想找的那个“友好到愿意学下去”的标准还差一层没验。下一步我想钻进那套课的评价区和目录看看，最怕的是它只教你让机械臂搬积木，仿真那一块轻轻带过。你那边有没有这种感觉——比起教程全不全，其实更在意它开头那几步够不够让人不劝退。",
+    "openQuestion": "",
+    "queries": [
+      "MuJoCo 大模型 接入 机器人 仿真 零基础 入门 教程 开源项目",
+      "LeRobot Hugging Face simulation tutorial beginner getting started mujoco",
+      "simulation",
+      "mujoco",
+      "Reachy Mini MuJoCo 仿真 上手 教程 接入大模型 新手",
+      "具身智能 零基础 入门 教程 开源 仿真 机械臂 接入大模型 GitHub",
+      "open source beginner tutorial LLM robot arm MuJoCo simulation github step by ste",
+      "具身智能 零基础 仿真 大模型 机械臂 教程"
+    ],
+    "docs": [
+      "https://huggingface.co/docs/lerobot/index"
+    ],
+    "found": [
+      "（这篇里没找到「simulation」。）",
+      "（这篇里没找到「mujoco」。）",
+      "【第 2/4 页 · https://huggingface.co/docs/lerobot/index】 s like the SO-ARM101 to fu",
+      "1. 如何快速 上手 Reachy Mini SDK:从安装到首次让机器人动起来的完整指南-CSDN博客 https://blog.csdn.net/gitbl",
+      "1. 具身智能机械臂入门 :从ROS 仿真 到视觉抓取实战-CSDN博客 https://blog.csdn.net/weixin_36328210/artic",
+      "1. 终极指南:三步打造你的OpenArm开源协作机械臂-CSDN博客 https://blog.csdn.net/gitblog_00835/article/",
+      "B 站搜「具身智能 零基础 仿真 大模型 机械臂 教程」： 1. 极致丝滑，实力进化！幻尔NexArm 具身智能机械臂 ，为VLA 模型 训练与模仿学习量身打造",
+      "《黑马程序员零基础具身智能机械臂实战项目开发全套视频课程，涵盖OpenCV、YOLO、DeepSeek等，从机械臂硬件、核心算法到人工智能完整技术栈》 UP：黑"
+    ]
   }
 ]

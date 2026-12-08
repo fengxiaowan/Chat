@@ -3,7 +3,7 @@
   "model": "deepseek-v4-pro",
   "password": "111",
   "ttsVoice": "zh-CN-XiaoxiaoNeural",
-  "ttsRate": "+8%",
+  "ttsRate": "+16%",
   "maxBubbles": 7,
   "maxTokens": 700,
   "temperature": 1,

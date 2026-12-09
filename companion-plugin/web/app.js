@@ -2227,6 +2227,8 @@
   let autoPlay = read('companion.autoplay', true);
   // 身体联动（小小白）开关：默认关。打开后每轮由后端判断情绪并驱动小小白切表情。
   let bodySync = read('companion.bodySync', false);
+  // 身体类型：'xiaoxiaobai'（小小白）| 'warudo'（Warudo，VMC 表情）。
+  let bodyType = read('companion.bodyType', 'xiaoxiaobai');
 
   // ---------- 语音预取 ----------
   // 目的：气泡还在「逐字打」的同时就把语音生成好，出声不用再等 1.2~1.6 秒。
@@ -3627,7 +3629,7 @@
 
     try {
       // 只发最近 S.limit 条（后端 historyTurns 也按这个数切），省上行带宽、更快拿到首字节
-      const payload = { notes: S.notes, messages: S.history.slice(-S.limit), tts: autoPlay, bodySync };
+      const payload = { notes: S.notes, messages: S.history.slice(-S.limit), tts: autoPlay, bodySync, bodyType };
       // 重生成：把刚才被否掉的几版带过去，让她知道这版没接住
       if (opts && Array.isArray(opts.rejected) && opts.rejected.length) {
         payload.rejected = opts.rejected;
@@ -4720,16 +4722,32 @@
   // 联动身体开关：写 localStorage 同步给前端，并写服务端口令（tune.json.bodySync），
   // 这样后端也能在每轮聊天时据此决定是否驱动小小白。
   const bodyEl = $('bodysync');
+  // 把「身体」设置（开关 + 类型）同步到服务端，后端每轮据此驱动对应身体。
+  function syncBodySettings() {
+    fetch(BASE + '/tune', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ bodySync, bodyType }),
+    }).catch(() => {});
+  }
   if (bodyEl) {
     bodyEl.checked = bodySync;
     bodyEl.addEventListener('change', () => {
       bodySync = bodyEl.checked;
       write('companion.bodySync', bodySync);
-      fetch(BASE + '/tune', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ bodySync }),
-      }).catch(() => {});
+      syncBodySettings();
+    });
+  }
+  const bodyRadios = document.querySelectorAll('input[name="bodytype"]');
+  if (bodyRadios.length) {
+    bodyRadios.forEach((r) => {
+      r.checked = r.value === bodyType;
+      r.addEventListener('change', () => {
+        if (!r.checked) return;
+        bodyType = r.value;
+        write('companion.bodyType', bodyType);
+        syncBodySettings();
+      });
     });
   }
 

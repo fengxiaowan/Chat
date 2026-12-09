@@ -261,8 +261,12 @@
 
     <div class="field">
       <span>身体</span>
-      <label class="checkbox"><input type="checkbox" id="bodysync"> 联动身体（小小白）</label>
-      <p class="hint">打开后，聊天的每轮情绪会让小小白（:8000 那个机器人）做出对应表情。关掉即完全不动它。需要小小白那边的服务开着，通常两个窗口一起用：这边聊天，那边看她的脸。</p>
+      <label class="checkbox"><input type="checkbox" id="bodysync"> 联动身体</label>
+      <div class="body-types">
+        <label class="checkbox"><input type="radio" name="bodytype" value="xiaoxiaobai" id="bodytype-xxb"> 小小白</label>
+        <label class="checkbox"><input type="radio" name="bodytype" value="warudo" id="bodytype-warudo"> Warudo</label>
+      </div>
+      <p class="hint">选一种身体：小小白（:8000）能表情、动作、走坐；Warudo 目前只驱动表情。用 Warudo 时，需在 Warudo 里对角色「配置动作捕捉 → 面部追踪选 VMC」，并与本页「Warudo」选项配合。</p>
     </div>
 
     <div class="field">

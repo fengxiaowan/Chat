@@ -15,5 +15,7 @@
   "windowUserTurns": 5,
   "reelUserTurns": 8,
   "reelChar": 15,
-  "bodySync": true
+  "bodySync": false,
+  "bodyType": "warudo",
+  "warudoPort": 39539
 }

@@ -24,6 +24,7 @@ import * as THREAD_STORE from './thread-store.js'
 import * as DOC_STORE from './doc-store.js'
 import * as SHELF_STORE from './shelf-store.js'
 import { createBodySync, buildDirectiveFragment, parseDirectives, gestureFromText, standFromText, modeFromText, MODES, MAINTAINED_MODES, EXPRESSIONS, GESTURES } from './body-sync.js'
+import { createWarudoVmc } from './warudo-vmc.js'
 
 // 书架/书桌暂时停用：入口隐藏、聊天注入全部关闭、接口返回 503。
 // 代码和数据都保留，以后把 SHELF_ENABLED 改回 true 即可恢复。
@@ -106,10 +107,13 @@ const DEFAULT_TUNE = {
   // 更早的「对方说的话」速览：列多少轮、每条截多少字
   reelUserTurns: 40,
   reelChar: 32,
-  // 身体联动（小小白）：开关默认关；前端设置里「联动身体」勾选后，聊天每轮由后端
-  // 用便宜模型判断情绪，并调小小白 :8000 切表情。bodyUrl 是小小白的地址。
+  // 身体联动：开关默认关；前端设置里勾选身体后，聊天每轮按情绪驱动对应身体做表情。
+  // bodyType 选哪种身体：'xiaoxiaobai'（小小白 HTTP :8000）| 'warudo'（Warudo VMC 表情）。
   bodySync: false,
-  bodyUrl: 'http://127.0.0.1:8000',
+  bodyType: 'xiaoxiaobai',
+  bodyUrl: 'http://127.0.0.1:8000',      // 小小白地址
+  warudoHost: '127.0.0.1',               // Warudo VMC 接收端
+  warudoPort: 39539,                     // VMC 默认端口
 }
 
 const MAX_STORED_MESSAGES = 4000
@@ -3235,15 +3239,22 @@ function exploreSelection(cfg) {
   return { provider, model }
 }
 
-// 身体联动实例按 bodyUrl 缓存，避免每轮重复抓表情目录。
+// 身体联动实例缓存。key = 身体类型 + 目标地址，避免每轮重复抓表情目录/建 socket。
 const BODY_SYNC_CACHE = new Map()
 function bodySyncFor(cfg) {
-  const url = (String((cfg && cfg.bodyUrl) || '').trim() || 'http://127.0.0.1:8000').replace(/\/+$/, '')
-  let inst = BODY_SYNC_CACHE.get(url)
-  if (!inst) {
-    inst = createBodySync({ bodyUrl: url })
-    BODY_SYNC_CACHE.set(url, inst)
+  const type = String((cfg && cfg.bodyType) || 'xiaoxiaobai').toLowerCase()
+  if (type === 'warudo') {
+    const host = String((cfg && cfg.warudoHost) || '127.0.0.1').trim() || '127.0.0.1'
+    const port = Number((cfg && cfg.warudoPort) || 39539) || 39539
+    const key = `warudo|${host}|${port}`
+    let inst = BODY_SYNC_CACHE.get(key)
+    if (!inst) { inst = createWarudoVmc({ host, port }); BODY_SYNC_CACHE.set(key, inst) }
+    return inst
   }
+  const url = (String((cfg && cfg.bodyUrl) || '').trim() || 'http://127.0.0.1:8000').replace(/\/+$/, '')
+  const key = `xiaoxiaobai|${url}`
+  let inst = BODY_SYNC_CACHE.get(key)
+  if (!inst) { inst = createBodySync({ bodyUrl: url }); BODY_SYNC_CACHE.set(key, inst) }
   return inst
 }
 
@@ -4013,7 +4024,7 @@ export function apply(ctx) {
       handler: (req, res) => handlePost(ctx, 'explore-report', req, res),
     }),
   )
-  for (const name of ['chat', 'notes', 'save', 'model', 'mem-edit', 'episode-edit', 'archive-edit', 'game-move', 'game-over', 'memo', 'memo-write', 'body-relay', 'tune', 'drawing', 'draw-ai', 'chat-bg', 'album', 'xq-say', 'xq-over', 'facts', 'walkmap', 'page-request', 'doc', 'shelf']) {
+  for (const name of ['chat', 'notes', 'save', 'model', 'mem-edit', 'episode-edit', 'archive-edit', 'game-move', 'game-over', 'memo', 'memo-write', 'body-relay', 'bodytest', 'tune', 'drawing', 'draw-ai', 'chat-bg', 'album', 'xq-say', 'xq-over', 'facts', 'walkmap', 'page-request', 'doc', 'shelf']) {
     disposers.push(
       ctx.webServer.register({
         kind: 'exact',
@@ -4042,6 +4053,7 @@ async function handlePost(ctx, name, req, res) {
   if (name === 'memo') return memoPost(req, res)
   if (name === 'memo-write') return memoWrite(ctx, req, res)
   if (name === 'body-relay') return bodyRelay(ctx, req, res)
+  if (name === 'bodytest') return bodyTest(req, res)
   if (name === 'tune') return tunePost(req, res)
   if (name === 'drawing') return drawingPost(req, res)
   if (name === 'draw-ai') return drawAi(ctx, req, res)
@@ -4100,6 +4112,27 @@ async function bodyRelay(ctx, req, res) {
   }
 }
 
+// 身体连通性自测：把当前选中的身体切一次表情，返回是否成功。
+// body: { expression?: 'happy' }  默认 happy。用来在聊天之外验证 Warudo VMC / 小小白 是否接得上。
+async function bodyTest(req, res) {
+  let body
+  try { body = await readJson(req) } catch { body = {} }
+  const cfg = tune()
+  const sync = bodySyncFor(cfg)
+  const name = String((body && body.expression) || 'happy').trim()
+  try {
+    const result = await sync.apply(name)
+    return sendJson(res, 200, {
+      ok: !!result.ok,
+      bodyType: String(cfg.bodyType || 'xiaoxiaobai'),
+      expression: name,
+      detail: result,
+    })
+  } catch (error) {
+    return sendJson(res, 500, { ok: false, error: String((error && error.message) || error).slice(0, 200) })
+  }
+}
+
 // 轻量设置写入：目前用于「联动身体」开关（bodySync）和身体地址（bodyUrl）。
 // 只允许白名单键，避免前端误把这个接口当任意配置写入口。
 async function tunePost(req, res) {
@@ -4111,8 +4144,17 @@ async function tunePost(req, res) {
   }
   const patch = {}
   if (body && typeof body.bodySync === 'boolean') patch.bodySync = body.bodySync
+  if (body && typeof body.bodyType === 'string' && ['xiaoxiaobai', 'warudo'].includes(body.bodyType)) {
+    patch.bodyType = body.bodyType
+  }
   if (body && typeof body.bodyUrl === 'string' && body.bodyUrl.trim()) {
     patch.bodyUrl = body.bodyUrl.trim().replace(/\/+$/, '')
+  }
+  if (body && typeof body.warudoHost === 'string' && body.warudoHost.trim()) {
+    patch.warudoHost = body.warudoHost.trim()
+  }
+  if (body && body.warudoPort != null && Number.isFinite(Number(body.warudoPort))) {
+    patch.warudoPort = Number(body.warudoPort)
   }
   if (!Object.keys(patch).length) return sendJson(res, 400, { error: 'nothing to update' })
   try {
@@ -4756,44 +4798,48 @@ async function chat(ctx, req, res) {
         }
       } catch {}
     }
-    // 身体联动：这一轮真的说成了，且开关打开时，驱动小小白。全程异步、失败静默，绝不拖慢聊天。
-    // 约定：固定手势/表情做完回待机；持续动作（走/坐/躺/滑）保持不动，直到用户让它改变（说「站好」或换别的）。
+    // 身体联动：这一轮真的说成了，且开关打开时，驱动当前选中的身体。全程异步、失败静默，绝不拖慢聊天。
+    // 小小白：固定手势/表情做完回待机；持续动作（走/坐/躺/滑）保持不动，直到用户让它改变。
+    // Warudo（VMC）：目前只驱动表情（动作/走位等后续接 Warudo 自身触发系统）。
     if (bodySync && count > 0) {
       try {
         const replyText = roundReply.join('')
         const userText = lastUser ? lastUser.content : ''
-        const stopAsk = standFromText(userText)
-        const explicitMode = modeFromText(userText)            // 走/坐/躺/滑 这类持续动作
-        const explicitGesture = gestureFromText(userText)      // 挥手/抱抱/鞠躬 这类一次性动作
         const modelFace = cleaner && cleaner.found.face
-        const modelGesture = cleaner && cleaner.found.gesture
         const faceOk = modelFace && EXPRESSIONS.includes(String(modelFace).toLowerCase())
-        const gestureOk = modelGesture && GESTURES.some((g) => g[0] === String(modelGesture).toLowerCase())
         const faceApply = (name) => bodySync.apply(name).catch(() => {})
-        // 表情这一路（与动作解耦，可和动作同时发生）：模型给了合法表情就用，否则用关键词分类兜底。
+        // 表情这一路：模型给了合法表情就用，否则用关键词分类兜底；之后到点回待机。
         const driveFace = (delay) => {
           const p = faceOk ? faceApply(modelFace) : bodySync.decideAndApply({ reply: replyText, user: userText })
-          return Promise.resolve(p).then(() => bodySync.scheduleFaceIdle(delay)).catch(() => {})
+          return Promise.resolve(p).then((r) => {
+            try { console.log(`[body][warudo] face=${(r && r.expression) || modelFace || '?'} via=${faceOk ? 'model' : 'classify'} reply=${replyText.slice(0, 30).replace(/\s+/g, ' ')}`) } catch {}
+            return bodySync.scheduleFaceIdle(delay)
+          }).catch(() => {})
         }
-        if (explicitMode) {
-          // 持续动作（走/坐/躺/滑）：保持做，不回待机，直到用户让它改变。
-          // 从「坐」切「走」这类不在模式图里的，会自动经站立中转。
-          bodySync.setMode(explicitMode).catch(() => {})
+        if (bodySync.kind === 'warudo') {
+          // Warudo 最小版：只做表情。
           driveFace()
-        } else if (stopAsk) {
-          // 用户让它停/站/起：回站立、静止并保持；表情留一会儿再回待机。
-          bodySync.setMode(MODES.stand).catch(() => {})
-          driveFace()
-        } else if (explicitGesture) {
-          // 一次性动作：播完自动站好、脸回待机；动作期间先把表情切好并留久一点。
-          bodySync.gesture(explicitGesture).catch(() => {})
-          driveFace(20000)
-        } else if (gestureOk) {
-          // 模型给的一次性动作：同上；拥抱+害羞这种表情与动作能并行。
-          bodySync.gesture(modelGesture).catch(() => {})
-          driveFace(20000)
         } else {
-          driveFace()
+          const stopAsk = standFromText(userText)
+          const explicitMode = modeFromText(userText)            // 走/坐/躺/滑 这类持续动作
+          const explicitGesture = gestureFromText(userText)      // 挥手/抱抱/鞠躬 这类一次性动作
+          const modelGesture = cleaner && cleaner.found.gesture
+          const gestureOk = modelGesture && GESTURES.some((g) => g[0] === String(modelGesture).toLowerCase())
+          if (explicitMode) {
+            bodySync.setMode(explicitMode).catch(() => {})
+            driveFace()
+          } else if (stopAsk) {
+            bodySync.setMode(MODES.stand).catch(() => {})
+            driveFace()
+          } else if (explicitGesture) {
+            bodySync.gesture(explicitGesture).catch(() => {})
+            driveFace(20000)
+          } else if (gestureOk) {
+            bodySync.gesture(modelGesture).catch(() => {})
+            driveFace(20000)
+          } else {
+            driveFace()
+          }
         }
       } catch {}
     }

@@ -23,7 +23,7 @@ import { TOOLS as EXPLORE_TOOLS, savePastedDoc } from './explore-tools.js'
 import * as THREAD_STORE from './thread-store.js'
 import * as DOC_STORE from './doc-store.js'
 import * as SHELF_STORE from './shelf-store.js'
-import { createBodySync } from './body-sync.js'
+import { createBodySync, buildDirectiveFragment, parseDirectives, gestureFromText, standFromText, EXPRESSIONS, GESTURES } from './body-sync.js'
 
 // 书架/书桌暂时停用：入口隐藏、聊天注入全部关闭、接口返回 503。
 // 代码和数据都保留，以后把 SHELF_ENABLED 改回 true 即可恢复。
@@ -4074,7 +4074,15 @@ async function bodyRelay(ctx, req, res) {
   const cfg = tune()
   const sync = bodySyncFor(cfg)
   const direct = String((body && body.name) || '').trim()
+  const directGesture = String((body && body.gesture) || '').trim()
+  const directMode = String((body && body.mode) || '').trim()
   try {
+    if (directMode) {
+      return sendJson(res, 200, await sync.setMode(directMode))
+    }
+    if (directGesture) {
+      return sendJson(res, 200, await sync.gesture(directGesture, { returnToStand: body.returnToStand !== false }))
+    }
     if (direct) {
       // 直接切（未知名字会被 body-sync 兜底成 idle）
       return sendJson(res, 200, await sync.apply(direct))
@@ -4082,7 +4090,10 @@ async function bodyRelay(ctx, req, res) {
     const reply = String((body && body.reply) || (body && body.text) || '').trim()
     const user = String((body && body.user) || '').trim()
     if (!reply) return sendJson(res, 400, { error: 'empty' })
-    const result = await sync.decideAndApply({ reply, user })
+    const parsed = parseDirectives(reply)
+    const result = parsed.face
+      ? await sync.apply(parsed.face)
+      : await sync.decideAndApply({ reply: parsed.text || reply, user })
     return sendJson(res, 200, result)
   } catch (error) {
     return sendJson(res, 500, { error: String((error && error.message) || error).slice(0, 200) })
@@ -4315,6 +4326,49 @@ function rejectedHint(rejected) {
     `· 去找对方那句话里还没被接住的那一层——他真正在意的，或者话里藏着的意思。\n` +
     `· 别重复上一版用过的说法和比喻，也别提「刚才那版」「我重新说」，像第一次开口一样自然。\n` +
     `目标是这一版比上一版更值得听，不是更安全。`
+}
+
+// 流式清洗隐藏标记 [[face:..]] / [[gesture:..]]：把标记从发给前端的气泡流里剥掉，
+// 同时把出现过的代码记下来。做法是「扣住可能构成标记的尾巴」，等后续字符到达再决定吐不吐，
+// 这样标记被拆在多个 chunk 里也不会漏给用户；回复结尾调用 finish() 把残余冲刷出去。
+function directiveCleaner() {
+  const RE = /\[\[\s*(face|gesture)\s*[:：]\s*([a-zA-Z_]+)\s*\]\]/gi
+  let buf = ''
+  const found = { face: '', gesture: '' }
+  const drain = (final) => {
+    let out = ''
+    for (;;) {
+      RE.lastIndex = 0
+      const m = RE.exec(buf)
+      if (!m) break
+      out += buf.slice(0, m.index)
+      const kind = m[1].toLowerCase()
+      const name = m[2].toLowerCase()
+      if (kind === 'face' && name) found.face = name
+      if (kind === 'gesture' && name) found.gesture = name
+      buf = buf.slice(m.index + m[0].length)
+    }
+    if (!final) {
+      // 尾部若残留「未闭合的 [ 或 [[...」先扣住，等后续字符；其余正常吐出。
+      const mm = buf.match(/\[\[?[^\]]*$/)
+      if (mm) {
+        out += buf.slice(0, mm.index)
+        buf = buf.slice(mm.index)
+      } else {
+        out += buf
+        buf = ''
+      }
+    } else {
+      out += buf
+      buf = ''
+    }
+    return out
+  }
+  return {
+    push(text) { buf += String(text || ''); return drain(false) },
+    finish() { return drain(true) },
+    found,
+  }
 }
 
 async function chat(ctx, req, res) {
@@ -4559,12 +4613,15 @@ async function chat(ctx, req, res) {
   let count = 0
   let tail = ''
   const roundReply = []
+  // 联动身体时，主模型会在回复里塞隐藏标记；用它把标记从气泡流里剥掉并记录代码。
+  const cleaner = bodySync ? directiveCleaner() : null
   const emit = (bubble) => {
     count += 1
     if (bubble) roundReply.push(bubble)
     if (count > cfg.maxBubbles) { tail += bubble; return }
-    sse(res, { type: 'bubble', text: bubble })
-    if (wantTts) synthTts(bubble).catch(() => {})
+    // 剥掉标记后可能留下空白气泡：别发空气泡、也别给它配语音。
+    if (String(bubble || '').trim()) sse(res, { type: 'bubble', text: bubble })
+    if (wantTts && String(bubble || '').trim()) synthTts(bubble).catch(() => {})
   }
 
   // 心跳 + 死等保护
@@ -4616,7 +4673,8 @@ async function chat(ctx, req, res) {
             + (gameBlock(game) ? '\n\n' + gameBlock(game) : '\n\n【关于棋局】如果对方提到下棋、复盘或这局怎么下的，你现在手上没有具体棋局面，直接说记不清或不知道，绝不许自己编造棋盘或结果。')
             + (memoBlock(memo) ? '\n\n' + memoBlock(memo) : '')
             + (quoteContextText ? '\n\n【对方引用了一句你们之前说过的话】\n' + quoteContextText + '\n\n请结合这段话接话，不用再翻更多，找到答案就停。' : '')
-            + rejectedHint(rejected),
+            + rejectedHint(rejected)
+            + (cleaner ? buildDirectiveFragment() : ''),
           messages: [{ role: 'user', content: userContent }],
           temperature: cfg.temperature,
           maxTokens: cfg.maxTokens,
@@ -4626,11 +4684,13 @@ async function chat(ctx, req, res) {
         for await (const chunk of ctx.llm.stream(options)) {
           lastActivity = Date.now()
           if (isText(chunk)) {
-            for (const b of splitter.push(chunk.text)) emit(b)
+            const piece = cleaner ? cleaner.push(chunk.text) : chunk.text
+            if (piece) for (const b of splitter.push(piece)) emit(b)
           } else if (chunk && chunk.type === 'finish' && chunk.reason && chunk.reason.kind === 'error') {
             sse(res, { type: 'error', message: friendlyError((chunk.reason.failure && chunk.reason.failure.message) || '模型出错了') })
           }
         }
+        if (cleaner) { const rest = cleaner.finish(); if (rest) for (const b of splitter.push(rest)) emit(b) }
         for (const b of splitter.flush()) emit(b)
         if (tail) {
           roundReply.push(tail)
@@ -4696,13 +4756,37 @@ async function chat(ctx, req, res) {
         }
       } catch {}
     }
-    // 身体联动：这一轮真的说成了（有内容、没被判超时），且开关打开时，
-    // 本地情绪分类选个表情，调小小白 :8000 切。全程异步、失败静默，绝不拖慢聊天。
+    // 身体联动：这一轮真的说成了，且开关打开时，驱动小小白。全程异步、失败静默，绝不拖慢聊天。
+    // 优先级：「停下/站好」> 显式动作指令 > 模型给的动作 > 模型给的表情 > 关键词分类。
+    // 表情和动作是分开的两路：拥抱的同时也能上害羞脸（之前是二选一，导致表情做不出来）。
     if (bodySync && count > 0) {
       try {
-        bodySync
-          .decideAndApply({ reply: roundReply.join(''), user: lastUser ? lastUser.content : '' })
-          .catch(() => {})
+        const replyText = roundReply.join('')
+        const userText = lastUser ? lastUser.content : ''
+        const stopAsk = standFromText(userText)
+        const explicitGesture = gestureFromText(userText)
+        const modelFace = cleaner && cleaner.found.face
+        const modelGesture = cleaner && cleaner.found.gesture
+        // 模型可能写出清单里没有的表情/动作：只在确实存在于清单里时才用，否则丢弃（不空白、不报错）。
+        const faceOk = modelFace && EXPRESSIONS.includes(String(modelFace).toLowerCase())
+        const gestureOk = modelGesture && GESTURES.some((g) => g[0] === String(modelGesture).toLowerCase())
+        // 表情这一路（与动作解耦）：模型给了合法表情就用，否则用关键词分类兜底。
+        const driveFace = () => {
+          if (faceOk) bodySync.apply(modelFace).catch(() => {})
+          else bodySync.decideAndApply({ reply: replyText, user: userText }).catch(() => {})
+        }
+        if (stopAsk) {
+          bodySync.setMode('BIPED_STAND_DEFAULT').catch(() => {})
+        } else if (explicitGesture) {
+          bodySync.gesture(explicitGesture).catch(() => {})
+          driveFace()
+        } else if (gestureOk) {
+          // 动作播完回站立；同时并行上表情（拥抱+害羞这种要能同时发生）。
+          bodySync.gesture(modelGesture).catch(() => {})
+          driveFace()
+        } else {
+          driveFace()
+        }
       } catch {}
     }
     sse(res, { type: 'done' })

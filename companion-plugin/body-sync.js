@@ -29,6 +29,87 @@ export const EXPRESSIONS = [
 
 const NEUTRAL = 'idle'
 
+// 小小白现有上肢手势（:8000 GET /mc/gestures），供「显式动作」用。
+export const GESTURES = [
+  ['wave', '单手打招呼'], ['wave_both', '双手打招呼'], ['bye', '挥手再见'], ['come_here', '招手过来'],
+  ['bow', '鞠躬致意'], ['salute', '敬礼'], ['happy', '开心'], ['cheer', '欢呼'], ['heart', '双手比心'],
+  ['clap', '鼓掌'], ['dance', '跳舞'], ['excited', '激动跺脚'], ['flex', '秀肌肉'], ['fist_pump', '加油'],
+  ['victory', '胜利'], ['angry_hips', '生气叉腰'], ['angry_fists', '气得挥拳'], ['no', '摇头说不'],
+  ['facepalm', '扶额'], ['nod', '点头'], ['think', '思考'], ['scratch_head', '挠头'], ['shrug', '摊手'],
+  ['look_around', '东张西望'], ['stretch', '伸懒腰'], ['yawn', '打哈欠'], ['stretch_shiver', '伸懒腰发抖'],
+  ['point', '指向前方'], ['hug', '抱抱'], ['shy', '害羞'], ['sad', '难过'], ['scared', '害怕捂脸'],
+  ['surprised', '惊讶'],
+]
+const GESTURE_NAMES = new Set(GESTURES.map((g) => g[0]))
+
+// 显式动作：用户话里出现这些词 -> 直接对应手势（保证「让她做就做得出」）。
+const GESTURE_HINTS = [
+  [/双手.*(打招呼|挥)|两只手.*挥/, 'wave_both'],
+  [/挥手|挥挥|招手|打个招呼|打招呼|说个?嗨|hi\b/i, 'wave'],
+  [/再见|拜拜|bye/i, 'bye'],
+  [/过来|招我/, 'come_here'],
+  [/鞠躬|鞠个躬/, 'bow'],
+  [/敬礼/, 'salute'],
+  [/比心|比个心|小心心/, 'heart'],
+  [/鼓掌|拍手|鼓个掌/, 'clap'],
+  [/跳舞|跳个舞|来段舞|舞一个/, 'dance'],
+  [/欢呼|庆祝|好耶/, 'cheer'],
+  [/秀肌肉|秀个肌肉|亮肌肉/, 'flex'],
+  [/加油|打气/, 'fist_pump'],
+  [/胜利|耶[！!]?$/, 'victory'],
+  [/叉腰/, 'angry_hips'],
+  [/点头|点点头/, 'nod'],
+  [/摇头|摇摇头/, 'no'],
+  [/挠头|抓头/, 'scratch_head'],
+  [/摊手|耸肩/, 'shrug'],
+  [/伸懒腰|伸个懒腰/, 'stretch'],
+  [/打哈欠|哈欠/, 'yawn'],
+  [/抱抱|拥抱|抱一下|要抱|求抱/, 'hug'],
+  [/害羞|不好意思/, 'shy'],
+  [/指(一下|向前|前面|那)/, 'point'],
+  [/东张西望|四处看|环顾/, 'look_around'],
+]
+export function gestureFromText(text) {
+  const t = String(text || '')
+  for (const [re, name] of GESTURE_HINTS) if (re.test(t)) return name
+  return ''
+}
+
+// 显式「停下/站好/别动」：让对方能一句话把它从走路/动作状态拉回静止站立。
+export function standFromText(text) {
+  const t = String(text || '')
+  if (/停下|停一停|别动|不要动|站好|站直|站立|站住|停下来|别走|不要走|停下别走/.test(t)) return true
+  return false
+}
+
+// 给主模型追加的隐藏指令：让她在回复里塞 [[face:代码]] / [[gesture:代码]]。
+// 只在「联动身体」开着时才拼进 system，平时完全不出现，保证不伤日常对话。
+export function buildDirectiveFragment() {
+  return (
+    '\n\n【身体联动·隐藏规则】你现在连着一具小身体（小小白），可以在回复里用隐藏标记让她做表情/动作，系统会把标记删掉、不会给对方看到。\n' +
+    '· 表情：在回复最末尾写 [[face:代码]]，从这些里挑一个最贴的：' + EXPRESSIONS.join(' ') + '\n' +
+    '· 动作：只在对方明确让你做、或气氛真的很浓时，才写 [[gesture:代码]]，可选：' + GESTURES.map((g) => g[0]).join(' ') + '\n' +
+    '· 挑表情要「精准」，别偷懒默认 smile。对应参考：好奇/疑惑=curious，思考=thinking，吃惊=surprised，' +
+    '开心/被逗乐=happy 或 laugh，害羞=shy，委屈/难过=sad 或 wronged，撒娇/想被抱=clingy，困/累=sleepy，' +
+    '得意=smug，无奈=sigh，认真听=listening，心疼/安慰=touched。真正在笑才用 smile/happy。\n' +
+    '· 动作克制：普通闲聊别动，只给一个贴切表情；对方点名让你做动作、或情绪很浓时才写 gesture，一两句回复最多一个。\n' +
+    '· 标记放在回复最末尾，别在正文里解释它。代码必须从清单里原样挑，不要自己造词、不要写清单里没有的。'
+  )
+}
+
+// 从模型输出的整段文本里抽出（并去掉）所有隐藏标记。返回 { text, face, gesture }。
+const DIRECTIVE_RE = /\[\[\s*(face|gesture)\s*[:：]\s*([a-zA-Z_]+)\s*\]\]/gi
+export function parseDirectives(raw) {
+  let face = ''
+  let gesture = ''
+  const text = String(raw || '').replace(DIRECTIVE_RE, (m, kind, name) => {
+    if (kind.toLowerCase() === 'face') face = name.toLowerCase()
+    else gesture = name.toLowerCase()
+    return ''
+  })
+  return { text, face, gesture }
+}
+
 function firstJsonObject(text) {
   const s = String(text || '')
   const i = s.indexOf('{')
@@ -109,6 +190,69 @@ export function createBodySync(options = {}) {
     }
   }
 
+  // 做一个上肢手势。名称来自固定清单；未知则忽略（不硬编造）。
+  // 切换运动模式：站立 / 走跑 / 走跑·上肢自由 等。用于「停下、站好」和「手势做完回站立」。
+  async function setMode(name) {
+    const picked = String(name || '').trim()
+    if (!picked) return { ok: false, reason: 'no-mode' }
+    if (dryRun) return { ok: true, dryRun: true, mode: picked }
+    try {
+      const res = await fetch(`${bodyUrl}/api/v1/mc/action`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ action: picked }),
+        signal: AbortSignal.timeout(Math.max(timeoutMs, 6000)),
+      })
+      let envelope = null
+      try { envelope = await res.json() } catch { /* 非 JSON 当失败 */ }
+      const okState = envelope && envelope.state && envelope.state.name === 'SUCCESS'
+      return { ok: !!(res.ok && okState), mode: picked, reason: okState ? '' : ((envelope && envelope.message) || `HTTP ${res.status}`) }
+    } catch (error) {
+      return { ok: false, mode: picked, reason: String((error && error.message) || error) }
+    }
+  }
+
+  // 做一个上肢手势；默认做完后回「位控站立」静止（机器人端 play_gesture 不会自己从
+  // 「走跑·上肢自由」退回站立，会一直原地踏步）。returnToStand=false 时保持原模式。
+  async function gesture(name, opts = {}) {
+    const picked = String(name || '').trim()
+    const returnToStand = opts.returnToStand !== false
+    const holdMs = Number(opts.holdMs) > 0 ? Number(opts.holdMs) : 3500
+    if (!picked || !GESTURE_NAMES.has(picked)) return { ok: false, reason: 'unknown-gesture', gesture: picked }
+    if (dryRun) return { ok: true, dryRun: true, gesture: picked, returnToStand }
+    let result
+    try {
+      const res = await fetch(`${bodyUrl}/api/v1/mc/gesture`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ name: picked }),
+        signal: AbortSignal.timeout(Math.max(timeoutMs, 3000)), // 动作端点稍慢一点
+      })
+      let envelope = null
+      try { envelope = await res.json() } catch { /* 非 JSON 当失败 */ }
+      const okState = envelope && envelope.state && envelope.state.name === 'SUCCESS'
+      if (!res.ok || (envelope && envelope.state && !okState)) {
+        return { ok: false, gesture: picked, status: res.status, reason: (envelope && envelope.message) || 'body-rejected' }
+      }
+      result = { ok: true, gesture: picked }
+    } catch (error) {
+      return { ok: false, gesture: picked, reason: String((error && error.message) || error) }
+    }
+    if (returnToStand) {
+      // 让动作播完再回站立。切换瞬间可能被机器人判为「过渡中」拒一次，所以重试几次。
+      await new Promise((r) => setTimeout(r, holdMs))
+      let back = { ok: false }
+      for (let i = 0; i < 3; i++) {
+        back = await setMode('BIPED_STAND_DEFAULT')
+        if (back.ok) break
+        await new Promise((r) => setTimeout(r, 500))
+      }
+      result.returned = back.ok
+      if (!back.ok) result.returnedReason = back.reason
+    }
+    return result
+  }
+
   // 情绪分类器（主路径）：看「对方的话 + 小咪的回复」，按情绪词选一个表情。
   // 纯本地、瞬间、零成本——对「表情跟着聊天走」这个场景，即时稳定比语义微调更重要。
   // （之后要更强的语义判断，可把 LLM 作为可选升级，不放进默认链路。）
@@ -125,7 +269,7 @@ export function createBodySync(options = {}) {
       [/叹气|无奈|算了|唉|随便吧|无所谓/, 'sigh'],
       [/撒娇|抱抱|蹭蹭|求求|嘛~|嘛～|陪我|要抱/, 'clingy'],
       [/得意|骄傲|厉害吧|当然|那是|我就知道|小样/, 'smug'],
-      [/疑惑|奇怪|为什么|咋|嗯\?|诶\?|不懂|懵逼/, 'curious'],
+      [/疑惑|奇怪|为什么|咋|嗯\?|诶\?|不懂|懵逼|什么|咦|哪|干嘛|谁|真的吗|怎么会/, 'curious'],
     ]
     for (const [re, name] of rules) if (re.test(t)) return name
     return ''
@@ -148,6 +292,8 @@ export function createBodySync(options = {}) {
 
   return {
     apply,
+    gesture,
+    setMode,
     decide,
     classify,
     decideAndApply,

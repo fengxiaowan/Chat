@@ -78,8 +78,36 @@ export function gestureFromText(text) {
 // 显式「停下/站好/别动」：让对方能一句话把它从走路/动作状态拉回静止站立。
 export function standFromText(text) {
   const t = String(text || '')
-  if (/停下|停一停|别动|不要动|站好|站直|站立|站住|停下来|别走|不要走|停下别走/.test(t)) return true
+  if (/停下|停一停|别动|不要动|站好|站直|站立|站住|站起来|起立|起来吧|起身|停下来|别走|不要走/.test(t)) return true
   return false
+}
+
+// 运动模式（:8000 /mc/action）：固定手势做完后回站立；持续动作（走/坐/躺/滑）则保持，
+// 直到用户让它改变（说「站好」或换别的）。
+export const MODES = {
+  stand: 'BIPED_STAND_DEFAULT',      // 位控站立（静止）
+  walk: 'BIPED_WALK_RUN',            // 走跑（原地踏步，可转向/前进）
+  upper: 'BIPED_WALK_UPPER',         // 走跑·上肢自由
+  skate: 'BIPED_SKATE',              // 滑板
+  sit: 'BIPED_CHILL_SIT',            // 坐地休闲
+  lie: 'BIPED_CHILL_LIE',            // 躺着休闲
+  chair: 'BIPED_CHILL_CHAIR',        // 坐凳休闲
+  gymnastics: 'BIPED_GYMNASTICS',    // 广播体操（长动作）
+  peek: 'BIPED_PEEK',                // 偷看（长动作）
+}
+export const MAINTAINED_MODES = new Set(['BIPED_WALK_RUN', 'BIPED_SKATE', 'BIPED_CHILL_SIT', 'BIPED_CHILL_LIE', 'BIPED_CHILL_CHAIR'])
+// 用户话里的模式意图（动作层面）。
+const MODE_HINTS = [
+  [/躺下|躺一?会|躺着|躺平/, 'lie'],
+  [/坐下|坐着|坐一?会|坐地/, 'sit'],
+  [/坐凳|坐椅子|坐上|凳子/, 'chair'],
+  [/滑板|滑冰|滑一段/, 'skate'],
+  [/走路|走两步|走几步|往前?走|向前走|溜达|散步|走一走/, 'walk'],
+]
+export function modeFromText(text) {
+  const t = String(text || '')
+  for (const [re, key] of MODE_HINTS) if (re.test(t)) return MODES[key]
+  return ''
 }
 
 // 给主模型追加的隐藏指令：让她在回复里塞 [[face:代码]] / [[gesture:代码]]。
@@ -191,8 +219,8 @@ export function createBodySync(options = {}) {
   }
 
   // 做一个上肢手势。名称来自固定清单；未知则忽略（不硬编造）。
-  // 切换运动模式：站立 / 走跑 / 走跑·上肢自由 等。用于「停下、站好」和「手势做完回站立」。
-  async function setMode(name) {
+  // 单步切模式（不中转）。
+  async function setModeOnce(name) {
     const picked = String(name || '').trim()
     if (!picked) return { ok: false, reason: 'no-mode' }
     if (dryRun) return { ok: true, dryRun: true, mode: picked }
@@ -205,28 +233,71 @@ export function createBodySync(options = {}) {
       })
       let envelope = null
       try { envelope = await res.json() } catch { /* 非 JSON 当失败 */ }
-      const okState = envelope && envelope.state && envelope.state.name === 'SUCCESS'
-      return { ok: !!(res.ok && okState), mode: picked, reason: okState ? '' : ((envelope && envelope.message) || `HTTP ${res.status}`) }
+      const stName = (envelope && envelope.state && (envelope.state.name || envelope.state.reason_name)) || ''
+      // 异步切换会返回「进行中」(RUNNING) 而非 SUCCESS——这也算接受成功，只看是否明确失败。
+      const failed = /FAILURE|INVALID|TIMEOUT|ERROR|NOT_FOUND|LOW_BATTERY|NO_TRANSFER/.test(String(stName))
+      const okState = !failed
+      const msg = (envelope && envelope.message) || ''
+      const noPath = /不能从|先.*再|NO_TRANSFER_PATH|不能直接/.test(msg)
+      return { ok: !!(res.ok && okState), mode: picked, noPath, reason: okState ? '' : (msg || `HTTP ${res.status}`) }
     } catch (error) {
       return { ok: false, mode: picked, reason: String((error && error.message) || error) }
     }
   }
+  // 当前模式（从 system/state 读）。读不到返回 ''。
+  async function readMode() {
+    try {
+      const res = await fetch(`${bodyUrl}/api/v1/system/state`, { signal: AbortSignal.timeout(timeoutMs) })
+      if (!res.ok) return ''
+      const j = await res.json()
+      const a = j && j.data && j.data.action && j.data.action.current_action
+      return a && a.name ? String(a.name) : ''
+    } catch { return '' }
+  }
+  // 切换运动模式；被模式图拒绝（如 坐→走）时自动中转：先回站立再切目标。
+  async function setMode(name) {
+    const target = String(name || '').trim()
+    if (!target) return { ok: false, reason: 'no-mode' }
+    let r = await setModeOnce(target)
+    if (!r.ok && (r.noPath || /不能/.test(r.reason || ''))) {
+      const mid = await setModeOnce('BIPED_STAND_DEFAULT')
+      if (mid.ok) {
+        // 等它真的落到「位控站立」（过渡结束后再切目标），否则切走跑会被「正在切换」挡掉。
+        for (let i = 0; i < 20; i++) {
+          const m = await readMode()
+          if (m === 'BIPED_STAND_DEFAULT') break
+          await new Promise((r2) => setTimeout(r2, 300))
+        }
+        r = await setModeOnce(target)
+      }
+    }
+    return r
+  }
 
-  // 做一个上肢手势；默认做完后回「位控站立」静止（机器人端 play_gesture 不会自己从
-  // 「走跑·上肢自由」退回站立，会一直原地踏步）。returnToStand=false 时保持原模式。
+  // 读当前「上肢动作」在播什么（":8000 的 upper.playing"）。这是「动作做完没」的可靠信号。
+  async function readPlaying() {
+    try {
+      const res = await fetch(`${bodyUrl}/api/v1/system/state`, { signal: AbortSignal.timeout(timeoutMs) })
+      if (!res.ok) return null
+      const j = await res.json()
+      const upper = j && j.data && j.data.action && j.data.action.upper
+      return upper && typeof upper.playing === 'string' ? upper.playing : null
+    } catch { return null }
+  }
+
+  // 做一个固定手势（挥手/抱抱/鞠躬…）；默认等它「真播完」再回站立（不是死等固定秒数）。
+  // 机器人端 play_gesture 会切到「走跑·上肢自由」并停在那儿原地踏步，所以播完要主动回站立。
   async function gesture(name, opts = {}) {
     const picked = String(name || '').trim()
     const returnToStand = opts.returnToStand !== false
-    const holdMs = Number(opts.holdMs) > 0 ? Number(opts.holdMs) : 3500
     if (!picked || !GESTURE_NAMES.has(picked)) return { ok: false, reason: 'unknown-gesture', gesture: picked }
     if (dryRun) return { ok: true, dryRun: true, gesture: picked, returnToStand }
-    let result
     try {
       const res = await fetch(`${bodyUrl}/api/v1/mc/gesture`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ name: picked }),
-        signal: AbortSignal.timeout(Math.max(timeoutMs, 3000)), // 动作端点稍慢一点
+        signal: AbortSignal.timeout(Math.max(timeoutMs, 3000)),
       })
       let envelope = null
       try { envelope = await res.json() } catch { /* 非 JSON 当失败 */ }
@@ -234,23 +305,45 @@ export function createBodySync(options = {}) {
       if (!res.ok || (envelope && envelope.state && !okState)) {
         return { ok: false, gesture: picked, status: res.status, reason: (envelope && envelope.message) || 'body-rejected' }
       }
-      result = { ok: true, gesture: picked }
     } catch (error) {
       return { ok: false, gesture: picked, reason: String((error && error.message) || error) }
     }
-    if (returnToStand) {
-      // 让动作播完再回站立。切换瞬间可能被机器人判为「过渡中」拒一次，所以重试几次。
-      await new Promise((r) => setTimeout(r, holdMs))
-      let back = { ok: false }
-      for (let i = 0; i < 3; i++) {
-        back = await setMode('BIPED_STAND_DEFAULT')
-        if (back.ok) break
-        await new Promise((r) => setTimeout(r, 500))
+    const result = { ok: true, gesture: picked }
+    if (!returnToStand) return result
+    // 等动作播完：轮询 upper.playing。
+    //  · 见过它在播 -> 连续 2 次空即结束；
+    //  · 从没见它在播（多半是冷启动时 play_gesture 内部切模式的等待吃掉了播放时间）-> 持续为空约 2.4s 就认为已做完，
+    //    避免白等满兜底时长。
+    await new Promise((r) => setTimeout(r, 300))
+    const maxMs = Number(opts.maxMs) > 0 ? Number(opts.maxMs) : 10000
+    const startedAt = Date.now()
+    let sawPlaying = false
+    let empties = 0
+    while (Date.now() - startedAt < maxMs) {
+      const p = await readPlaying()
+      if (p) { sawPlaying = true; empties = 0 }
+      else {
+        empties += 1
+        if (sawPlaying ? empties >= 2 : empties >= 6) break
       }
-      result.returned = back.ok
-      if (!back.ok) result.returnedReason = back.reason
+      await new Promise((r) => setTimeout(r, 400))
     }
+    let back = { ok: false }
+    for (let i = 0; i < 3; i++) {
+      back = await setMode('BIPED_STAND_DEFAULT')
+      if (back.ok) break
+      await new Promise((r) => setTimeout(r, 500))
+    }
+    result.returned = back.ok
+    if (!back.ok) result.returnedReason = back.reason
     return result
+  }
+
+  // 表情「留久一点」后回待机：约 15 秒没有新表情才回；期间有新表情就顺延，不会闪。
+  let faceIdleTimer = null
+  function scheduleFaceIdle(ms) {
+    if (faceIdleTimer) clearTimeout(faceIdleTimer)
+    faceIdleTimer = setTimeout(() => apply(NEUTRAL).catch(() => {}), Number(ms) > 0 ? Number(ms) : 15000)
   }
 
   // 情绪分类器（主路径）：看「对方的话 + 小咪的回复」，按情绪词选一个表情。
@@ -294,6 +387,9 @@ export function createBodySync(options = {}) {
     apply,
     gesture,
     setMode,
+    readMode,
+    scheduleFaceIdle,
+    readPlaying,
     decide,
     classify,
     decideAndApply,

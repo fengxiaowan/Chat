@@ -23,7 +23,7 @@ import { TOOLS as EXPLORE_TOOLS, savePastedDoc } from './explore-tools.js'
 import * as THREAD_STORE from './thread-store.js'
 import * as DOC_STORE from './doc-store.js'
 import * as SHELF_STORE from './shelf-store.js'
-import { createBodySync, buildDirectiveFragment, parseDirectives, gestureFromText, standFromText, EXPRESSIONS, GESTURES } from './body-sync.js'
+import { createBodySync, buildDirectiveFragment, parseDirectives, gestureFromText, standFromText, modeFromText, MODES, MAINTAINED_MODES, EXPRESSIONS, GESTURES } from './body-sync.js'
 
 // 书架/书桌暂时停用：入口隐藏、聊天注入全部关闭、接口返回 503。
 // 代码和数据都保留，以后把 SHELF_ENABLED 改回 true 即可恢复。
@@ -4757,33 +4757,41 @@ async function chat(ctx, req, res) {
       } catch {}
     }
     // 身体联动：这一轮真的说成了，且开关打开时，驱动小小白。全程异步、失败静默，绝不拖慢聊天。
-    // 优先级：「停下/站好」> 显式动作指令 > 模型给的动作 > 模型给的表情 > 关键词分类。
-    // 表情和动作是分开的两路：拥抱的同时也能上害羞脸（之前是二选一，导致表情做不出来）。
+    // 约定：固定手势/表情做完回待机；持续动作（走/坐/躺/滑）保持不动，直到用户让它改变（说「站好」或换别的）。
     if (bodySync && count > 0) {
       try {
         const replyText = roundReply.join('')
         const userText = lastUser ? lastUser.content : ''
         const stopAsk = standFromText(userText)
-        const explicitGesture = gestureFromText(userText)
+        const explicitMode = modeFromText(userText)            // 走/坐/躺/滑 这类持续动作
+        const explicitGesture = gestureFromText(userText)      // 挥手/抱抱/鞠躬 这类一次性动作
         const modelFace = cleaner && cleaner.found.face
         const modelGesture = cleaner && cleaner.found.gesture
-        // 模型可能写出清单里没有的表情/动作：只在确实存在于清单里时才用，否则丢弃（不空白、不报错）。
         const faceOk = modelFace && EXPRESSIONS.includes(String(modelFace).toLowerCase())
         const gestureOk = modelGesture && GESTURES.some((g) => g[0] === String(modelGesture).toLowerCase())
-        // 表情这一路（与动作解耦）：模型给了合法表情就用，否则用关键词分类兜底。
-        const driveFace = () => {
-          if (faceOk) bodySync.apply(modelFace).catch(() => {})
-          else bodySync.decideAndApply({ reply: replyText, user: userText }).catch(() => {})
+        const faceApply = (name) => bodySync.apply(name).catch(() => {})
+        // 表情这一路（与动作解耦，可和动作同时发生）：模型给了合法表情就用，否则用关键词分类兜底。
+        const driveFace = (delay) => {
+          const p = faceOk ? faceApply(modelFace) : bodySync.decideAndApply({ reply: replyText, user: userText })
+          return Promise.resolve(p).then(() => bodySync.scheduleFaceIdle(delay)).catch(() => {})
         }
-        if (stopAsk) {
-          bodySync.setMode('BIPED_STAND_DEFAULT').catch(() => {})
+        if (explicitMode) {
+          // 持续动作（走/坐/躺/滑）：保持做，不回待机，直到用户让它改变。
+          // 从「坐」切「走」这类不在模式图里的，会自动经站立中转。
+          bodySync.setMode(explicitMode).catch(() => {})
+          driveFace()
+        } else if (stopAsk) {
+          // 用户让它停/站/起：回站立、静止并保持；表情留一会儿再回待机。
+          bodySync.setMode(MODES.stand).catch(() => {})
+          driveFace()
         } else if (explicitGesture) {
+          // 一次性动作：播完自动站好、脸回待机；动作期间先把表情切好并留久一点。
           bodySync.gesture(explicitGesture).catch(() => {})
-          driveFace()
+          driveFace(20000)
         } else if (gestureOk) {
-          // 动作播完回站立；同时并行上表情（拥抱+害羞这种要能同时发生）。
+          // 模型给的一次性动作：同上；拥抱+害羞这种表情与动作能并行。
           bodySync.gesture(modelGesture).catch(() => {})
-          driveFace()
+          driveFace(20000)
         } else {
           driveFace()
         }

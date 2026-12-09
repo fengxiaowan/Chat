@@ -14,5 +14,6 @@
   "bubbleHard": 60,
   "windowUserTurns": 5,
   "reelUserTurns": 8,
-  "reelChar": 15
+  "reelChar": 15,
+  "bodySync": true
 }

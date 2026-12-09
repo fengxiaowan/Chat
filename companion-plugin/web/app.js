@@ -2225,6 +2225,8 @@
   // 默认开启自动连读：换域名/换设备后 localStorage 是空的，新打开就该直接读。
   // 用户手动关掉会写入 false，之后按他自己的选择来。
   let autoPlay = read('companion.autoplay', true);
+  // 身体联动（小小白）开关：默认关。打开后每轮由后端判断情绪并驱动小小白切表情。
+  let bodySync = read('companion.bodySync', false);
 
   // ---------- 语音预取 ----------
   // 目的：气泡还在「逐字打」的同时就把语音生成好，出声不用再等 1.2~1.6 秒。
@@ -3625,7 +3627,7 @@
 
     try {
       // 只发最近 S.limit 条（后端 historyTurns 也按这个数切），省上行带宽、更快拿到首字节
-      const payload = { notes: S.notes, messages: S.history.slice(-S.limit), tts: autoPlay };
+      const payload = { notes: S.notes, messages: S.history.slice(-S.limit), tts: autoPlay, bodySync };
       // 重生成：把刚才被否掉的几版带过去，让她知道这版没接住
       if (opts && Array.isArray(opts.rejected) && opts.rejected.length) {
         payload.rejected = opts.rejected;
@@ -4712,6 +4714,22 @@
       write('companion.autoplay', autoPlay);
       if (autoPlay) unlockAudio();
       else stopAllTts();
+    });
+  }
+
+  // 联动身体开关：写 localStorage 同步给前端，并写服务端口令（tune.json.bodySync），
+  // 这样后端也能在每轮聊天时据此决定是否驱动小小白。
+  const bodyEl = $('bodysync');
+  if (bodyEl) {
+    bodyEl.checked = bodySync;
+    bodyEl.addEventListener('change', () => {
+      bodySync = bodyEl.checked;
+      write('companion.bodySync', bodySync);
+      fetch(BASE + '/tune', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ bodySync }),
+      }).catch(() => {});
     });
   }
 

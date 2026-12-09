@@ -23,6 +23,7 @@ import { TOOLS as EXPLORE_TOOLS, savePastedDoc } from './explore-tools.js'
 import * as THREAD_STORE from './thread-store.js'
 import * as DOC_STORE from './doc-store.js'
 import * as SHELF_STORE from './shelf-store.js'
+import { createBodySync } from './body-sync.js'
 
 // 书架/书桌暂时停用：入口隐藏、聊天注入全部关闭、接口返回 503。
 // 代码和数据都保留，以后把 SHELF_ENABLED 改回 true 即可恢复。
@@ -105,6 +106,10 @@ const DEFAULT_TUNE = {
   // 更早的「对方说的话」速览：列多少轮、每条截多少字
   reelUserTurns: 40,
   reelChar: 32,
+  // 身体联动（小小白）：开关默认关；前端设置里「联动身体」勾选后，聊天每轮由后端
+  // 用便宜模型判断情绪，并调小小白 :8000 切表情。bodyUrl 是小小白的地址。
+  bodySync: false,
+  bodyUrl: 'http://127.0.0.1:8000',
 }
 
 const MAX_STORED_MESSAGES = 4000
@@ -3230,6 +3235,18 @@ function exploreSelection(cfg) {
   return { provider, model }
 }
 
+// 身体联动实例按 bodyUrl 缓存，避免每轮重复抓表情目录。
+const BODY_SYNC_CACHE = new Map()
+function bodySyncFor(cfg) {
+  const url = (String((cfg && cfg.bodyUrl) || '').trim() || 'http://127.0.0.1:8000').replace(/\/+$/, '')
+  let inst = BODY_SYNC_CACHE.get(url)
+  if (!inst) {
+    inst = createBodySync({ bodyUrl: url })
+    BODY_SYNC_CACHE.set(url, inst)
+  }
+  return inst
+}
+
 function isText(chunk) {
   return chunk && chunk.type === 'text-delta' && typeof chunk.text === 'string'
 }
@@ -3996,7 +4013,7 @@ export function apply(ctx) {
       handler: (req, res) => handlePost(ctx, 'explore-report', req, res),
     }),
   )
-  for (const name of ['chat', 'notes', 'save', 'model', 'mem-edit', 'episode-edit', 'archive-edit', 'game-move', 'game-over', 'memo', 'memo-write', 'drawing', 'draw-ai', 'chat-bg', 'album', 'xq-say', 'xq-over', 'facts', 'walkmap', 'page-request', 'doc', 'shelf']) {
+  for (const name of ['chat', 'notes', 'save', 'model', 'mem-edit', 'episode-edit', 'archive-edit', 'game-move', 'game-over', 'memo', 'memo-write', 'body-relay', 'tune', 'drawing', 'draw-ai', 'chat-bg', 'album', 'xq-say', 'xq-over', 'facts', 'walkmap', 'page-request', 'doc', 'shelf']) {
     disposers.push(
       ctx.webServer.register({
         kind: 'exact',
@@ -4024,6 +4041,8 @@ async function handlePost(ctx, name, req, res) {
   if (name === 'game-over') return gameOver(ctx, req, res)
   if (name === 'memo') return memoPost(req, res)
   if (name === 'memo-write') return memoWrite(ctx, req, res)
+  if (name === 'body-relay') return bodyRelay(ctx, req, res)
+  if (name === 'tune') return tunePost(req, res)
   if (name === 'drawing') return drawingPost(req, res)
   if (name === 'draw-ai') return drawAi(ctx, req, res)
   if (name === 'chat-bg') return chatBgPost(req, res)
@@ -4040,6 +4059,57 @@ async function handlePost(ctx, name, req, res) {
   if (name === 'episode-edit') return episodeEdit(ctx, req, res)
   if (name === 'archive-edit') return archiveEdit(req, res)
   if (name === 'album') return albumPost(req, res)
+}
+
+// 调试/手动入口：给一句话（或直接给表情代码），当场驱动小小白切表情。
+// 前端「联动身体」面板的预览按钮、以及联调自测都用它，不必走完整一轮聊天。
+// body: { name } 直接切；或 { text, reply } 交给模型判断。
+async function bodyRelay(ctx, req, res) {
+  let body
+  try {
+    body = await readJson(req)
+  } catch {
+    return sendJson(res, 400, { error: 'bad json' })
+  }
+  const cfg = tune()
+  const sync = bodySyncFor(cfg)
+  const direct = String((body && body.name) || '').trim()
+  try {
+    if (direct) {
+      // 直接切（未知名字会被 body-sync 兜底成 idle）
+      return sendJson(res, 200, await sync.apply(direct))
+    }
+    const reply = String((body && body.reply) || (body && body.text) || '').trim()
+    const user = String((body && body.user) || '').trim()
+    if (!reply) return sendJson(res, 400, { error: 'empty' })
+    const result = await sync.decideAndApply({ reply, user })
+    return sendJson(res, 200, result)
+  } catch (error) {
+    return sendJson(res, 500, { error: String((error && error.message) || error).slice(0, 200) })
+  }
+}
+
+// 轻量设置写入：目前用于「联动身体」开关（bodySync）和身体地址（bodyUrl）。
+// 只允许白名单键，避免前端误把这个接口当任意配置写入口。
+async function tunePost(req, res) {
+  let body
+  try {
+    body = await readJson(req)
+  } catch {
+    return sendJson(res, 400, { error: 'bad json' })
+  }
+  const patch = {}
+  if (body && typeof body.bodySync === 'boolean') patch.bodySync = body.bodySync
+  if (body && typeof body.bodyUrl === 'string' && body.bodyUrl.trim()) {
+    patch.bodyUrl = body.bodyUrl.trim().replace(/\/+$/, '')
+  }
+  if (!Object.keys(patch).length) return sendJson(res, 400, { error: 'nothing to update' })
+  try {
+    writeTune(patch)
+    return sendJson(res, 200, { ok: true, ...patch })
+  } catch (error) {
+    return sendJson(res, 500, { error: String((error && error.message) || error).slice(0, 160) })
+  }
 }
 
 // ---------- 切换模型 ----------
@@ -4255,6 +4325,11 @@ async function chat(ctx, req, res) {
     return sendJson(res, 400, { error: 'bad json' })
   }
   const cfg = tune()
+  // 身体联动开关：默认关。打开且小小白地址可用时，才启一个实例（按 bodyUrl 缓存）。
+  // 以本次请求带的 bodySync 为准（前端每次都会带），tune.json 作为兜底，
+  // 这样即使 /tune 写盘偶发失败，开关仍然按用户当前选择生效。
+  const wantBody = (body && typeof body.bodySync === 'boolean') ? body.bodySync : cfg.bodySync
+  const bodySync = wantBody ? bodySyncFor(cfg) : null
   const memory = cleanNotes(body && body.notes)
   const game = body && body.game ? body.game : null
   const memo = body && body.memo ? body.memo : null
@@ -4619,6 +4694,15 @@ async function chat(ctx, req, res) {
             pushReadingCardToMemory(shelf.book, unitInfo, card)
           }).catch(() => {})
         }
+      } catch {}
+    }
+    // 身体联动：这一轮真的说成了（有内容、没被判超时），且开关打开时，
+    // 本地情绪分类选个表情，调小小白 :8000 切。全程异步、失败静默，绝不拖慢聊天。
+    if (bodySync && count > 0) {
+      try {
+        bodySync
+          .decideAndApply({ reply: roundReply.join(''), user: lastUser ? lastUser.content : '' })
+          .catch(() => {})
       } catch {}
     }
     sse(res, { type: 'done' })

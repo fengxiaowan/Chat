@@ -1,7 +1,7 @@
 {
-  "baseUrl": "http://45.207.212.80:28080/v1",
+  "baseUrl": "https://tmai.ffuf.cn/v1",
   "chatModel": "deepseek-v4-pro",
   "extractModel": "deepseek-v4-flash",
   "port": 8788,
-  "apiKey": "sk-ar-5524844588eaa719ab23aec838a0b3a4e4c64e39e31873b49c34d58c1ac6c089"
+  "apiKey": "sk-ar-bb4230be31055381630d8dfda36d00d41ee9780d8389d77695a3d272ccbd1d5f"
 }

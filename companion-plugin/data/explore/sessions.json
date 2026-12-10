@@ -1,5 +1,27 @@
 [
   {
+    "id": "x-288f1ef4-8ac",
+    "title": "GitHub 上有没有现成的、只用一个舵机驱动来回摆动的尾巴机构（仿生尾巴或宠物",
+    "status": "done",
+    "startedAt": "2026-12-10T10:40:47.397Z",
+    "endedAt": "2026-12-10T10:41:07.802Z",
+    "reason": "error",
+    "cost": null,
+    "steps": 0,
+    "test": false
+  },
+  {
+    "id": "x-881ca5be-392",
+    "title": "有没有那种能在游戏里模拟电路焊接、接好后还能让机器人真的动起来的模拟器或工具",
+    "status": "done",
+    "startedAt": "2026-12-10T08:40:20.206Z",
+    "endedAt": "2026-12-10T08:42:31.749Z",
+    "reason": "parse-fail",
+    "cost": null,
+    "steps": 4.3,
+    "test": false
+  },
+  {
     "id": "x-1dfe5964-e65",
     "title": "有没有面向零基础、能把大模型接进去并且能先在仿真里跑一遍的开源小机器人项目或教程",
     "status": "done",

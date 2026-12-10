@@ -1,6 +1,7 @@
 # 运行数据：文本型记忆、相册照片随 git 备份；语音缓存/运行时文件不传
 companion-plugin/data/tts/
 companion-plugin/data/prompt.md
+companion-plugin/data/room/
 companion-proxy/logs/
 *.log
 

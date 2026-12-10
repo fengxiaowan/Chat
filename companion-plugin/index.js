@@ -25,6 +25,7 @@ import * as DOC_STORE from './doc-store.js'
 import * as SHELF_STORE from './shelf-store.js'
 import { createBodySync, buildDirectiveFragment, parseDirectives, gestureFromText, standFromText, modeFromText, MODES, MAINTAINED_MODES, EXPRESSIONS, GESTURES } from './body-sync.js'
 import { createWarudoVmc } from './warudo-vmc.js'
+import { peek, screenshot, shrink, markLooking, journal as roomJournal } from './room.js'
 
 // 书架/书桌暂时停用：入口隐藏、聊天注入全部关闭、接口返回 503。
 // 代码和数据都保留，以后把 SHELF_ENABLED 改回 true 即可恢复。
@@ -4413,6 +4414,47 @@ function directiveCleaner() {
   }
 }
 
+// ---------- 看屏 / 截屏：两个显式指令 ----------
+//
+// 默认她看不见屏幕，也不该看见。只有对方亲口说「看屏」，她读一次文字；
+// 说「截屏」，才真的拍一张图。方向永远是对方发起的——
+// 这样「她在看」永远有来源，不用她自己去猜该不该抬，也不会像在偷看。
+//
+// 两条路成本差一个量级：
+//   看屏：读原文件 / 本地 OCR，0 token，约 0.4~1.1 秒，产出文字
+//   截屏：一张缩过的图，约 700 token，约 0.5 秒，产出画面
+const SCREEN_SHOT_RE = /截屏|截图|截个屏|截张图|拍个屏|拍张屏/
+const SCREEN_LOOK_RE = /看屏|看看屏幕|看一下屏幕|看下屏幕|看你屏幕|看我的屏幕|看眼屏幕/
+
+export function screenIntent(text) {
+  const t = String(text || '')
+  if (SCREEN_SHOT_RE.test(t)) return 'shot'
+  if (SCREEN_LOOK_RE.test(t)) return 'look'
+  return ''
+}
+
+// 看屏：文字优先。前台是编辑器就直接读原文件，否则本地 OCR。全程零 token。
+export async function lookNow({ maxChars = 1800 } = {}) {
+  const p = await peek({ maxChars })
+  roomJournal({ kind: 'cmd-look', src: p.src, chars: p.chars, ms: p.ms })
+  return { ok: true, text: p.text, src: p.src, thin: p.thin, chars: p.chars, ms: p.ms }
+}
+
+// 截屏：真的拍一张，缩到 1400 长边转 jpg，作为图片附件交给主模型——
+// 她本来就会看图，不需要再叫一次视觉模型来描述给她听（那是多花一份钱）。
+export async function shotNow() {
+  markLooking('截屏')
+  const s = await screenshot({ tag: 'cmd' })
+  if (!s.ok) return { ok: false, err: '截屏失败', ms: s.ms }
+  const small = await shrink(s.file, { maxSide: 1400, quality: 85 })
+  let buf
+  try { buf = readFileSync(small.file) } catch { return { ok: false, err: '读图失败', ms: s.ms } }
+  const mime = /\.jpe?g$/i.test(small.file) ? 'image/jpeg' : 'image/png'
+  const kb = Math.round(small.size / 1024)
+  roomJournal({ kind: 'cmd-shot', kb, ms: s.ms + small.ms })
+  return { ok: true, dataUrl: `data:${mime};base64,` + buf.toString('base64'), kb, ms: s.ms + small.ms }
+}
+
 async function chat(ctx, req, res) {
   let body
   try {
@@ -4462,6 +4504,18 @@ async function chat(ctx, req, res) {
   // 主动回忆 + 原文回溯
   const mem = loadMemory()
   const lastUser = [...full].reverse().find((m) => m.role === 'user')
+
+  // 显式指令：看屏 / 截屏。她看屏幕的唯一入口就在这里——
+  // 没说过就什么都不做，连一张缩略图都不拍。
+  // 真正执行的时机在 openSse 之后（见下面 execScreen），这样客户端能先收到一条
+  // thinking，不会盯着「正在输入」等一秒还没动静。
+  //
+  // 例外：对方这条已经带了图片，说「截图」多半是在说那张图，不是让她去拍自己的屏。
+  const rawCmd = lastUser ? screenIntent(lastUser.content) : ''
+  const screenCmd = (rawCmd === 'shot' && validImages.length) ? '' : rawCmd
+  let screenBlock = ''
+  let screenShotUrl = ''
+
   // 让对方刚甩来的文档，以「摘要 + 相关片段」形式进来，而不是全文
   let docText = ''
   let docRefs = []
@@ -4652,6 +4706,37 @@ async function chat(ctx, req, res) {
   openSse(res)
   sse(res, { type: 'info', provider, model, sent: history.length, limit: cfg.historyTurns, imgs: imgHashes })
 
+  // 看屏 / 截屏在这里执行：SSE 已经开了，客户端能立刻收到「她在看」的信号。
+  // 代价是回复要晚 0.5~1.2 秒开始吐字，换来的是「她在看」这件事有可见的回执。
+  if (screenCmd) {
+    console.log(`[chat] 屏幕指令: ${screenCmd}`)
+    sse(res, { type: 'thinking' })
+    try {
+      if (screenCmd === 'shot') {
+        const s = await shotNow()
+        if (s.ok) {
+          screenShotUrl = s.dataUrl
+          screenBlock = `\n\n【对方刚让你截了屏，图就在这条消息的附件里】\n` +
+            `你现在看到的就是他此刻的屏幕（${s.kb}KB 的截图）。\n` +
+            `· 先说清你确实看见了什么：他在用什么程序、屏幕上是哪类东西。\n` +
+            `· 然后顺着他的话接。他要你看的通常是某个具体的东西，先找到它。\n` +
+            `· 看不清、被挡住、字太小，就直说看不清，绝不许编图里没有的东西。`
+        } else {
+          screenBlock = `\n\n【对方让你截屏，但没截成（${s.err}）】\n老实说没截到，别猜屏幕上有什么。`
+        }
+      } else {
+        const l = await lookNow()
+        screenBlock = `\n\n【对方让你看了一眼屏幕，下面是你亲眼看到的】\n${l.text}\n` +
+          `（这些就是你能看到的全部——文字，不是画面。` +
+          (l.thin ? `屏幕上的字很少，多半是图片、视频或者一片空白，你可以说一句「我这边只看到很少的字」。` : '') +
+          `只说你确实看到的，屏幕上没写的别编。不要整段复述回去，挑和他问的相关的一两句。）`
+      }
+    } catch (e) {
+      screenBlock = ''
+      roomJournal({ kind: 'cmd-err', cmd: screenCmd, err: String((e && e.message) || e).slice(0, 120) })
+    }
+  }
+
   let count = 0
   let tail = ''
   const roundReply = []
@@ -4698,6 +4783,7 @@ async function chat(ctx, req, res) {
         if (drawingImage) transcriptText += '\n\n【注意】对方把画板上的涂鸦发给你看了，图在这条消息的附件里。这是一张随手画的简笔画，可能很粗糙。聊到画的内容时：\n· 先照图里真实看到的说（有几条线、几个形状、大概在什么位置）。\n· 然后用「看起来像……」的方式猜，允许说「像花」「像猫」但别下死结论。\n· 看不清或完全没认出来，就直说「我有点看不清」，绝不许编造图里根本没有的东西。'
         const userContent = [{ type: 'text', text: transcriptText }]
         for (const u of validImages) userContent.push({ type: 'image_url', image_url: { url: u } })
+        if (screenShotUrl) userContent.push({ type: 'image_url', image_url: { url: screenShotUrl } })
         if (drawingImage) userContent.push({ type: 'image_url', image_url: { url: drawingImage } })
         // 文档里的插图（前 2 张）：她本身会看图，文字里对应「〔图 N〕」占位
         if (docRefs.length) {
@@ -4711,6 +4797,7 @@ async function chat(ctx, req, res) {
           provider,
           model,
           system: buildSystem(memory, recallStr, backStr, factsStr, history, { reelText, docText, shelfMemory })
+            + screenBlock
             + (digestText ? '\n\n【你翻到的一段相关旧事（仅供你自己参考；和对方问的对得上就用，拿不准或对不上就照实说记不清，别硬套）】\n' + digestText : '')
             + (gameBlock(game) ? '\n\n' + gameBlock(game) : '\n\n【关于棋局】如果对方提到下棋、复盘或这局怎么下的，你现在手上没有具体棋局面，直接说记不清或不知道，绝不许自己编造棋盘或结果。')
             + (memoBlock(memo) ? '\n\n' + memoBlock(memo) : '')

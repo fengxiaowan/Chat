@@ -50,3 +50,9 @@ node migrate_threads.mjs <threadId> [segMax]
 - `readThreadFull` 是「全量拼接」，约 12000 条 ≈ 2 秒、~80MB 内存峰值；只在搜索 / 查看全部 /
   保存后回读事件卡时调用，不要放进每轮聊天热路径。
 - 段上限可在 `web/tune.json` 用 `segMax` 调整（默认 4000）。
+- **`notes`（它记住的）只能显式清空。** `/save` 是整份覆盖语义：`patch.notes != null`
+  就直接替换。踩过的坑——删一条消息的脚本只带了 `dropped` 没带 `notes`，
+  `cleanNotes(undefined)` 变成四个空数组，把整份记忆写空了。
+  现在 `saveThread` 会先算一遍：空 notes 且没带 `clearNotes: true` 就沿用磁盘上的旧 notes。
+  真要清空（设置里的「清空记忆」）必须显式带 `clearNotes: true`。
+  同理 `/notes` 拿到全空结果时返回 `updated: false`，不把「这轮没提取出来」当成失忆。

@@ -83,6 +83,9 @@
     wake: null,
     typing: null,
     notesBusy: false,
+    // 「清空记忆」要显式告诉服务器这次是主动清空，否则服务器会当成
+    // 「这个客户端只是没带 notes」而保留原记忆（防误清）。
+    clearNotes: false,
     dropped: [],   // 被重生成替换掉的旧消息
   };
   let ctrl = null;
@@ -3512,6 +3515,7 @@
       messages: S.history,
       createdAt: S.createdAt || new Date().toISOString(),
     };
+    if (S.clearNotes) payload.clearNotes = true;
     // 告诉服务器哪些已被替换，让它真正删掉
     const dropped = S.dropped || []
     if (dropped.length) payload.dropped = dropped.slice(-20)
@@ -3521,6 +3525,7 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
+      S.clearNotes = false;
     } catch {}
     write(LS.hist, S.history.slice(-CACHE_MAX));
     write(LS.notes, S.notes);
@@ -5010,6 +5015,7 @@
   bindFoldToggle('mem-toggle', 'mem-body');
   bindFoldToggle('episodes-toggle', 'episodes-body');
   bindFoldToggle('facts-toggle', 'facts-body');
+  bindFoldToggle('body-toggle', 'body-body');
 
   // 自动朗读开关
   const apEl = $('autoplay');
@@ -5226,6 +5232,7 @@
   $('clear-mem').addEventListener('click', async () => {
     if (!confirm('清空它记住的东西？对话不会删。')) return;
     S.notes = normalizeNotes(EMPTY_NOTES);
+    S.clearNotes = true;
     renderMem();
     scheduleSave(100);
   });

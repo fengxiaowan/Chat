@@ -1186,13 +1186,22 @@ function saveThread(body) {
       updatedAt: new Date().toISOString(),
     }
   }
+  // 记忆保护：只补丁 dropped/title 的调用方（删一条消息、改标题、写墓碑）不该顺手把
+  // notes 一起清空。这个坑真踩过——删消息的脚本没带 notes，保存接口把整份记忆写成空。
+  // 规则：带了非空 notes 才覆盖；要真清空必须显式说 clearNotes: true（清空按钮走这条）。
+  const existingMeta = readThread(threadId)
+  const incomingNotes = cleanNotes(body && body.notes)
+  const notesEmpty = FIELDS.every((f) => !(incomingNotes[f] || []).length)
+  const notes = (notesEmpty && !(body && body.clearNotes))
+    ? cleanNotes(existingMeta && existingMeta.notes)
+    : incomingNotes
   THREAD_STORE.appendMessages(
     THREADS_DIR,
     threadId,
     incoming,
     {
       title: body && body.title,
-      notes: cleanNotes(body && body.notes),
+      notes,
       createdAt: body && body.createdAt,
       // 墓碑清单：被删掉的消息，永远不许再合并回来。只留最近 200 条。
       dropped,
@@ -1217,7 +1226,7 @@ function saveThread(body) {
   return {
     threadId,
     title: String((body && body.title) || '').slice(0, 40) || '未命名',
-    notes: cleanNotes(body && body.notes),
+    notes,
     messages: recent,
     dropped,
     createdAt: String((body && body.createdAt) || ''),
@@ -1821,10 +1830,19 @@ const GENERIC_TERMS = new Set([
 function snapToHay(t, hay) {
   if (!t) return ''
   if (hay.includes(t)) return t
+  // 大小写不敏感地找一遍：模型可能给「Warudo」，存档里是「warudo」。
+  // 命中时返回原文里的真实写法（下游要拿它去 hay 里切分、计数，必须保持原样）。
+  const lowHay = hay.toLowerCase()
+  const lowT = t.toLowerCase()
+  const at = lowHay.indexOf(lowT)
+  if (at >= 0) return hay.slice(at, at + t.length)
   for (let len = Math.min(8, t.length - 1); len >= 2; len--) {
     for (let i = 0; i + len <= t.length; i++) {
       const s = t.slice(i, i + len)
-      if (!GENERIC_TERMS.has(s) && hay.includes(s)) return s
+      if (GENERIC_TERMS.has(s)) continue
+      if (hay.includes(s)) return s
+      const k = lowHay.indexOf(s.toLowerCase())
+      if (k >= 0) return hay.slice(k, k + len)
     }
   }
   return ''
@@ -3149,12 +3167,15 @@ export function searchHistory(full, terms, { hits = 2, window = 2, excludeLast =
   for (let i = 0; i < target.length; i++) {
     const c = target[i].content || ''
     if (!c) continue
+    // 同样不区分大小写：她翻旧账时不该因为 Warudo/warudo 就漏掉那次对话
+    const cl = c.toLowerCase()
     let score = 0
     for (const t of terms) {
       if (!t) continue
+      const tl = t.toLowerCase()
       let n = 0
-      let at = c.indexOf(t)
-      while (at >= 0) { n += 1; at = c.indexOf(t, at + t.length) }
+      let at = cl.indexOf(tl)
+      while (at >= 0) { n += 1; at = cl.indexOf(tl, at + tl.length) }
       // 长词更可信，短词容易误伤
       if (n > 0) score += n * Math.min(t.length, 4)
     }
@@ -3873,6 +3894,9 @@ async function serveGet(request) {
   if (path === `${BASE}/search-history`) {
     const q = String(url.searchParams.get('q') || '').trim().slice(0, 60)
     if (!q) return jsonResponse({ error: 'bad q' }, 400)
+    // 不区分大小写：搜 warudo 和 Warudo 必须是同一批结果。
+    // 中文不受影响，英文名（Warudo、VMC、Sprite）以前会被大小写坑到。
+    const ql = q.toLowerCase()
     const thread = loadCurrent()
     if (!thread) return jsonResponse({ hits: [], total: 0 })
     const all = Array.isArray(thread.messages) ? thread.messages : []
@@ -3880,7 +3904,7 @@ async function serveGet(request) {
     for (let i = 0; i < all.length; i++) {
       const m = all[i]
       if (!m || typeof m.content !== 'string') continue
-      if (!m.content.includes(q)) continue
+      if (!m.content.toLowerCase().includes(ql)) continue
       // 取前后各 10 句
       const from = Math.max(0, i - 10)
       const to = Math.min(all.length, i + 11)
@@ -5433,7 +5457,12 @@ async function notes(ctx, req, res) {
     })) {
       if (isText(chunk)) text += chunk.text
     }
-    return sendJson(res, 200, { notes: cleanNotes(parseJson(text)), updated: true })
+    // 模型偶尔会吐一份全空的 JSON。那不是「她失忆了」，是这次没提取出来——
+    // 当成更新会把记忆整份清掉，所以空结果一律当作「这轮没更新」。
+    const next = cleanNotes(parseJson(text))
+    const anyItem = FIELDS.some((f) => (next[f] || []).length)
+    if (!anyItem) return sendJson(res, 200, { notes: memory, updated: false, reason: 'empty' })
+    return sendJson(res, 200, { notes: next, updated: true })
   } catch (error) {
     return sendJson(res, 200, {
       notes: memory,

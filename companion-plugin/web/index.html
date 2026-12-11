@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>闲聊</title>
-<link rel="stylesheet" href="/liao/style.css?v=20261211modes">
+<link rel="stylesheet" href="/liao/style.css?v=20261212her">
 </head>
 <body>
 <div class="companion-layout" id="companion-layout">
@@ -252,13 +252,15 @@
     </div>
 
     <div class="field">
-      <span>身体</span>
-      <label class="checkbox"><input type="checkbox" id="bodysync"> 联动身体</label>
-      <div class="body-types">
-        <label class="checkbox"><input type="radio" name="bodytype" value="xiaoxiaobai" id="bodytype-xxb"> 小小白</label>
-        <label class="checkbox"><input type="radio" name="bodytype" value="warudo" id="bodytype-warudo"> Warudo</label>
+      <button id="body-toggle" class="field-toggle" type="button">身体 <em class="tag">表情与动作</em> <span class="arrow">▸</span></button>
+      <div id="body-body" hidden>
+        <label class="checkbox"><input type="checkbox" id="bodysync"> 联动身体</label>
+        <div class="body-types">
+          <label class="checkbox"><input type="radio" name="bodytype" value="xiaoxiaobai" id="bodytype-xxb"> 小小白</label>
+          <label class="checkbox"><input type="radio" name="bodytype" value="warudo" id="bodytype-warudo"> Warudo</label>
+        </div>
+        <p class="hint">选一种身体：小小白（:8000）能表情、动作、走坐；Warudo 目前只驱动表情。用 Warudo 时，需在 Warudo 里对角色「配置动作捕捉 → 面部追踪选 VMC」，并与本页「Warudo」选项配合。</p>
       </div>
-      <p class="hint">选一种身体：小小白（:8000）能表情、动作、走坐；Warudo 目前只驱动表情。用 Warudo 时，需在 Warudo 里对角色「配置动作捕捉 → 面部追踪选 VMC」，并与本页「Warudo」选项配合。</p>
     </div>
 
     <div class="field">
@@ -286,10 +288,10 @@
     </div>
 
     <div class="field">
-      <button id="mem-toggle" class="field-toggle" type="button">它记住的 <em class="tag">聊天里自己学的</em> <span class="arrow">▸</span></button>
+      <button id="mem-toggle" class="field-toggle" type="button">她记住的 <em class="tag">聊天里自己学的</em> <span class="arrow">▸</span></button>
       <div id="mem-body" hidden>
         <div id="mem" class="mem"></div>
-        <button id="clear-mem" class="link">清空记忆</button>
+        <button id="clear-mem" class="link" hidden>清空记忆</button>
       </div>
     </div>
 
@@ -338,7 +340,7 @@
 <script src="/liao/vendor/maplibre-gl.js?v=20261127fog2"></script>
 <script src="/liao/walkmap.js?v=20261130explore"></script>
 <script src="/liao/explore.js?v=20261205keymem"></script>
-<script src="/liao/app.js?v=20261211modes"></script>
+<script src="/liao/app.js?v=20261212her"></script>
 <script>
   // 华为浏览器切回时可能回收页面进程；缓存页面壳，恢复后先把本地对话画出来。
   if ('serviceWorker' in navigator) {

@@ -115,6 +115,9 @@ const DEFAULT_TUNE = {
   bodyUrl: 'http://127.0.0.1:8000',      // 小小白地址
   warudoHost: '127.0.0.1',               // Warudo VMC 接收端
   warudoPort: 39539,                     // VMC 默认端口
+  // 屏幕指令「看屏」「截屏」的总开关。默认关：她看不见屏幕，也不会去拍。
+  // 改 web/tune.json 里的这个值即时生效，不用重启（tune() 每次现读文件）。
+  screenCmd: false,
 }
 
 const MAX_STORED_MESSAGES = 4000
@@ -4511,10 +4514,22 @@ async function chat(ctx, req, res) {
   // thinking，不会盯着「正在输入」等一秒还没动静。
   //
   // 例外：对方这条已经带了图片，说「截图」多半是在说那张图，不是让她去拍自己的屏。
-  const rawCmd = lastUser ? screenIntent(lastUser.content) : ''
+  // 总开关在 tune().screenCmd（默认关）。关着的时候连解析都不做。
+  const rawCmd = (cfg.screenCmd && lastUser) ? screenIntent(lastUser.content) : ''
   const screenCmd = (rawCmd === 'shot' && validImages.length) ? '' : rawCmd
   let screenBlock = ''
   let screenShotUrl = ''
+
+  // 开关关着时，对方说「看屏」「截屏」，她真的看不见——必须让她知道，
+  // 否则她会顺着话头编一句「瞄了一眼，光标还停在输入框里」。实测过，她真编。
+  if (!cfg.screenCmd && lastUser) {
+    const asked = screenIntent(lastUser.content)
+    if (asked) {
+      screenBlock = `\n\n【提醒】看屏幕的能力现在是关着的，你此刻看不见他的屏幕。\n` +
+        `他这句话是在要那个能力（${asked === 'shot' ? '截屏' : '看屏'}）。\n` +
+        `别装作看了，别猜屏幕上有什么，也别描述画面——老实说你现在看不到就行，一句话，别道歉别解释。`
+    }
+  }
 
   // 让对方刚甩来的文档，以「摘要 + 相关片段」形式进来，而不是全文
   let docText = ''

@@ -690,10 +690,107 @@
     }
     localStorage.setItem('companion.panelMode.v1', mode);
   }
-  // ---------- 模块切换 + 收纳 ----------
-  // 「⋯」里是不常用的模块。用收纳后，主栏只留常用的几个，手机不必横滑。
+  // ---------- 模块切换 + 收纳（可拖拽） ----------
+  // 主栏（dock）和「⋯」菜单（more）是两个筐，模块能在两者之间拖来拖去，
+  // 位置记在 localStorage，下次打开还是你摆的样子。
   const moreBtn = $('mode-more-btn');
   const moreMenu = $('mode-more-menu');
+  const dockEl = $('mode-dock');
+
+  // 每个模块的显示信息，两个筐共用同一份，免得改一处忘一处。
+  const MODULES = {
+    gomoku:  { icon: '⚄', label: '五子棋', title: '五子棋' },
+    memo:    { icon: '📝', label: '便签',   title: '便签' },
+    album:   { icon: '📷', label: '相册',   title: '相册' },
+    explore: { icon: '🌱', label: '探索',   title: '探索' },
+    game:    { icon: '♟', label: '井字棋', title: '井字棋' },
+    draw:    { icon: '🖍', label: '画板',   title: '画板' },
+    map:     { icon: '🗺', label: '散步纸', title: '散步纸' },
+    xiangqi: { icon: '🏮', label: '中国象棋', title: '中国象棋' },
+    avatar:  { icon: 'ฅ', label: '形象',   title: '形象' },
+  };
+  // 暂时彻底隐藏的模块：不生成按钮，存档里指向它也会回退到五子棋。
+  // 想恢复散步纸 / 中国象棋，把 id 从这里删掉就行——shell、引擎、样式都还在原处。
+  const HIDDEN_MODES = new Set(['map', 'xiangqi', 'avatar']);
+
+  const LAYOUT_KEY = 'companion.modeLayout.v1';
+  const DEFAULT_LAYOUT = {
+    dock: ['gomoku', 'memo', 'album', 'explore'],
+    more: ['game', 'draw'],
+  };
+
+  // 读布局：以默认值为底，去掉隐藏的、不认识的、重复的，
+  // 再把「哪都没出现」的模块补进 more——这样以后新增模块不会因为旧存档而消失。
+  function loadLayout() {
+    let saved = null;
+    try { saved = JSON.parse(localStorage.getItem(LAYOUT_KEY) || 'null') } catch {}
+    const usable = (id) => !!MODULES[id] && !HIDDEN_MODES.has(id);
+    const out = { dock: [], more: [] };
+    for (const where of ['dock', 'more']) {
+      const list = Array.isArray(saved && saved[where]) ? saved[where] : DEFAULT_LAYOUT[where];
+      for (const id of list) {
+        if (!usable(id)) continue;
+        if (out.dock.includes(id) || out.more.includes(id)) continue;
+        out[where].push(id);
+      }
+    }
+    for (const id of Object.keys(MODULES)) {
+      if (!usable(id)) continue;
+      if (out.dock.includes(id) || out.more.includes(id)) continue;
+      out.more.push(id);
+    }
+    // 主栏空着只剩一个「⋯」看着像坏了，把第一个挪回来
+    if (!out.dock.length && out.more.length) out.dock.push(out.more.shift());
+    return out;
+  }
+
+  let modeLayout = loadLayout();
+  function saveLayout() {
+    try { localStorage.setItem(LAYOUT_KEY, JSON.stringify(modeLayout)) } catch {}
+  }
+
+  let activeMode = '';
+
+  function makeModeEl(id, where) {
+    const m = MODULES[id];
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = where === 'more' ? 'mode-more-item' : 'mode-tab';
+    b.dataset.mode = id;
+    b.dataset.where = where;
+    b.title = m.title;
+    b.textContent = m.icon + ' ' + m.label;
+    return b;
+  }
+
+  function paintActive() {
+    if (dockEl) dockEl.querySelectorAll('.mode-tab[data-mode]').forEach((t) => {
+      t.classList.toggle('active', t.dataset.mode === activeMode);
+    });
+    if (moreMenu) moreMenu.querySelectorAll('.mode-more-item').forEach((t) => {
+      t.classList.toggle('active', t.dataset.mode === activeMode);
+    });
+    // 当前模块收在「⋯」里时，让「⋯」也亮着，不然看不出现在开的是哪个
+    if (moreBtn) moreBtn.classList.toggle('active', modeLayout.more.includes(activeMode));
+  }
+
+  function renderModeBar() {
+    if (!dockEl || !moreMenu) return;
+    dockEl.textContent = '';
+    for (const id of modeLayout.dock) dockEl.appendChild(makeModeEl(id, 'dock'));
+    moreMenu.textContent = '';
+    for (const id of modeLayout.more) moreMenu.appendChild(makeModeEl(id, 'more'));
+    // 「⋯」永远留着。全部模块都摆进主栏时如果把它藏了，就再也没地方拖回去了。
+    // 空的时候给一句提示，顺便让人知道这里可以放东西。
+    if (!modeLayout.more.length) {
+      const tip = document.createElement('div');
+      tip.className = 'mode-more-empty';
+      tip.textContent = '把模块拖到这里';
+      moreMenu.appendChild(tip);
+    }
+    paintActive();
+  }
+
   function closeMore() {
     if (moreMenu) moreMenu.hidden = true
     if (moreBtn) moreBtn.classList.remove('open')
@@ -711,9 +808,11 @@
     moreMenu.style.left = Math.round(left) + 'px'
     moreMenu.style.top = Math.round(r.bottom + 6) + 'px'
   }
+  let moreAutoClose = 0;
   function toggleMore(e) {
     if (e) e.stopPropagation()
     if (!moreMenu) return
+    clearTimeout(moreAutoClose)
     const open = moreMenu.hidden
     moreMenu.hidden = !open
     if (moreBtn) moreBtn.classList.toggle('open', open)
@@ -731,40 +830,178 @@
   // 滚动时菜单（fixed 定位）不会跟着页面走，直接收起，免得看着飘在半空
   window.addEventListener('scroll', () => { if (moreMenu && !moreMenu.hidden) closeMore() }, true)
 
-  // 统一的激活逻辑：主 tab 与收纳项共用
-  function activateMode(mode, sourceEl) {
-    document.querySelectorAll('.mode-tab').forEach((t) => t.classList.toggle('active', t === sourceEl))
-    // 收纳项激活时，让「⋯」按钮也高亮，提示"当前模块在收纳里"
-    const inMenu = !!document.querySelector(`.mode-more-item[data-mode="${mode}"]`)
-    if (moreBtn) moreBtn.classList.toggle('active', inMenu)
+  // 统一的激活逻辑：主栏和收纳项共用，靠 data-mode 找元素，不依赖传进来的节点
+  function activateMode(mode) {
+    if (!MODULES[mode] || HIDDEN_MODES.has(mode)) return
+    activeMode = mode
+    paintActive()
     switchGameMode(mode)
   }
 
-  document.querySelectorAll('.mode-tab[data-mode]').forEach((tab) => {
-    tab.addEventListener('click', () => {
-      closeMore()
-      activateMode(tab.dataset.mode, tab)
-    })
-  })
-  document.querySelectorAll('.mode-more-item').forEach((item) => {
-    item.addEventListener('click', () => {
-      closeMore()
-      activateMode(item.dataset.mode, item)
-    })
-  })
+  // 拖进「⋯」之后，把菜单亮一下再自己收起，让人看见东西确实进去了
+  function flashMore() {
+    if (!moreMenu || !modeLayout.more.length) return
+    if (!moreMenu.hidden) return
+    moreMenu.hidden = false
+    if (moreBtn) moreBtn.classList.add('open')
+    positionMoreMenu()
+    clearTimeout(moreAutoClose)
+    moreAutoClose = setTimeout(() => { if (moreMenu && !moreMenu.hidden) closeMore() }, 1200)
+  }
 
-  // 默认打开五子棋（常用）
-  const VALID_MODES = ['game', 'gomoku', 'xiangqi', 'memo', 'draw', 'album', 'map', 'avatar', 'explore']
+  // ---------- 拖拽：主栏 ⇄ 收纳 ----------
+  // Pointer Events 一套代码覆盖鼠标和触摸。位移小于 6px 算点击（激活模块），
+  // 超过才算拖——否则点一下也会被当成拖拽，模块就打不开了。
+  const DRAG_THRESHOLD = 6
+  let drag = null
+  let suppressClick = false
+
+  function clearDropHint() {
+    document.querySelectorAll('.drop-bar').forEach((n) => n.remove())
+    if (moreBtn) moreBtn.classList.remove('drop-hot')
+  }
+
+  // 按指针横坐标算该插到第几个（和当前 DOM 里的顺序对齐，含正在拖的那个）
+  function dockIndexAt(x) {
+    const items = [...dockEl.querySelectorAll('.mode-tab[data-mode]')]
+    for (let i = 0; i < items.length; i++) {
+      const r = items[i].getBoundingClientRect()
+      if (x < r.left + r.width / 2) return i
+    }
+    return items.length
+  }
+
+  function onPointerDown(e) {
+    if (e.pointerType === 'mouse' && e.button !== 0) return
+    const el = e.target.closest('[data-mode]')
+    if (!el) return
+    drag = {
+      id: el.dataset.mode,
+      from: el.dataset.where === 'more' ? 'more' : 'dock',
+      el,
+      x0: e.clientX,
+      y0: e.clientY,
+      moved: false,
+      pointerId: e.pointerId,
+      ghost: null,
+      where: '',
+      index: 0,
+    }
+    try { el.setPointerCapture(e.pointerId) } catch {}
+  }
+
+  function startDrag() {
+    const d = drag
+    d.moved = true
+    const r = d.el.getBoundingClientRect()
+    const g = d.el.cloneNode(true)
+    g.className = 'mode-ghost'
+    // 用 min-width 而不是 width：手机上主栏只显示图标，影子太窄会把文字压成一团
+    g.style.minWidth = r.width + 'px'
+    g.style.height = r.height + 'px'
+    g.style.left = r.left + 'px'
+    g.style.top = r.top + 'px'
+    document.body.appendChild(g)
+    d.ghost = g
+    d.el.classList.add('dragging')
+    document.body.classList.add('dragging-mode')
+  }
+
+  function onPointerMove(e) {
+    if (!drag) return
+    const dx = e.clientX - drag.x0
+    const dy = e.clientY - drag.y0
+    if (!drag.moved) {
+      if (Math.sqrt(dx * dx + dy * dy) < DRAG_THRESHOLD) return
+      startDrag()
+    }
+    if (e.cancelable) e.preventDefault()
+    // 影子往右下让开一点点：正好压在指针上会把插入位置的绿条盖住，
+    // 偏 14px 既不影响「拿在手里」的感觉，又能看见底下落到哪
+    if (drag.ghost) drag.ghost.style.transform = `translate(${dx + 14}px, ${dy + 14}px)`
+
+    clearDropHint()
+    drag.where = ''
+    const under = document.elementFromPoint(e.clientX, e.clientY)
+    if (!under) return
+    if (under.closest('#mode-more')) {
+      drag.where = 'more'
+      if (moreBtn) moreBtn.classList.add('drop-hot')
+      return
+    }
+    if (under.closest('#mode-dock')) {
+      drag.where = 'dock'
+      drag.index = dockIndexAt(e.clientX)
+      const bar = document.createElement('div')
+      bar.className = 'drop-bar'
+      const items = [...dockEl.querySelectorAll('.mode-tab[data-mode]')]
+      dockEl.insertBefore(bar, items[drag.index] || null)
+    }
+  }
+
+  function endDrag(e) {
+    if (!drag) return
+    const d = drag
+    drag = null
+    clearDropHint()
+    document.body.classList.remove('dragging-mode')
+    if (d.ghost) d.ghost.remove()
+    d.el.classList.remove('dragging')
+    try { d.el.releasePointerCapture(d.pointerId) } catch {}
+
+    if (!d.moved) return   // 没拖动，交给 click 正常激活
+    // 拖完了紧接着会来一个 click，吞掉它，否则松手就顺带把模块切过去了
+    suppressClick = true
+    setTimeout(() => { suppressClick = false }, 0)
+
+    if (!d.where) { renderModeBar(); return }   // 落在无效区域，回原位
+
+    const fromList = d.from === 'more' ? modeLayout.more : modeLayout.dock
+    const oldIdx = fromList.indexOf(d.id)
+    if (oldIdx >= 0) fromList.splice(oldIdx, 1)
+
+    if (d.where === 'more') {
+      modeLayout.more.push(d.id)
+    } else {
+      // 自己被摘掉会让后面的元素前移一格，目标索引要跟着减
+      let idx = d.index
+      if (d.from === 'dock' && oldIdx >= 0 && oldIdx < d.index) idx -= 1
+      modeLayout.dock.splice(Math.max(0, Math.min(idx, modeLayout.dock.length)), 0, d.id)
+    }
+    saveLayout()
+    renderModeBar()
+    // 从菜单里拖出来的，把菜单收掉——东西已经不在里面了，还开着会让人以为没拖成
+    if (d.from === 'more') closeMore()
+    if (d.where === 'more') flashMore()
+  }
+
+  for (const box of [dockEl, moreMenu]) {
+    if (!box) continue
+    box.addEventListener('pointerdown', onPointerDown)
+    box.addEventListener('pointermove', onPointerMove)
+    box.addEventListener('pointerup', endDrag)
+    box.addEventListener('pointercancel', endDrag)
+  }
+
+  // 点击用委托：模块在拖拽后会被重建，逐个绑定会失效
+  function onModeClick(e) {
+    const el = e.target.closest('[data-mode]')
+    if (!el || suppressClick) return
+    closeMore()
+    activateMode(el.dataset.mode)
+  }
+  if (dockEl) dockEl.addEventListener('click', onModeClick)
+  if (moreMenu) moreMenu.addEventListener('click', onModeClick)
+
+  renderModeBar()
+
+  // 恢复上次打开的模块。被隐藏的（散步纸/象棋）在这里回退到五子棋。
+  const VALID_MODES = Object.keys(MODULES).filter((m) => !HIDDEN_MODES.has(m))
   const storedMode = localStorage.getItem('companion.panelMode.v1')
   const savedMode = VALID_MODES.includes(storedMode) ? storedMode : 'gomoku'
   localStorage.setItem('companion.panelMode.v1', savedMode)
-  // 延迟恢复：等模块初始化完（象棋引擎等），避免 TDZ
-  setTimeout(() => {
-    const direct = document.querySelector(`.mode-tab[data-mode="${savedMode}"]`)
-    const inMore = document.querySelector(`.mode-more-item[data-mode="${savedMode}"]`)
-    if (direct) activateMode(savedMode, direct)
-    else if (inMore) activateMode(savedMode, inMore)
-  }, 0)
+  // 延迟恢复：等模块初始化完（棋盘等），避免 TDZ
+  setTimeout(() => { activateMode(savedMode) }, 0)
 
   // ---------- 消息管理（勾选删除） ----------
   // 右上角 🗑 进入管理模式：每条消息左边出现勾选框，输入栏变成「确定删除」。
@@ -3142,8 +3379,8 @@
   }
 
   function runExploreFromChat(topic) {
-    const tab = document.querySelector('.mode-tab[data-mode="explore"]')
-    if (tab) tab.click()
+    // 探索可能被收在「⋯」里，所以按 mode 直接切，不去找那个按钮在哪
+    activateMode('explore')
     // 等页签渲染出来再开始，否则输入框/进度区还没显示
     setTimeout(() => {
       if (window.Explore && window.Explore.startFromChat) window.Explore.startFromChat(topic)
@@ -3368,7 +3605,7 @@
     const box = $('preview');
     if (!box) return;
     box.innerHTML = '';
-    if (!pendingImages.length && !pendingDocs.length) { box.hidden = true; return; }
+    if (!pendingImages.length && !pendingDocs.length) { box.hidden = true; paintSend(); return; }
     box.hidden = false;
     pendingImages.forEach((url, i) => {
       const item = document.createElement('div');
@@ -3402,6 +3639,8 @@
       item.appendChild(x);
       box.appendChild(item);
     });
+    // 附件变了，「空框」的判定也跟着变：贴了图就不该再停在「继续」上
+    paintSend();
   }
   // 统一添加：图片走压缩预览，其他走文档解析，都先暂存
   async function addAttachments(files) {
@@ -3478,7 +3717,65 @@
   });
 
   // ---------- 发送 ----------
+  // 空框点发送 = 发「继续」。可「继续」太容易被误触了：睡前在被窝里碰一下，
+  // 她就自顾自说下去，像在替你做决定。所以改成两段确认——
+  //   第一次点：只是上膛，按钮变成橙色的「继续」，不发任何东西
+  //   3 秒内再点一次：才真的发出去
+  //   超时 / 打了字 / 贴了图 / 引了句子：立刻退回「发送」
+  // 判定「空框」的条件必须和 sendInner 里补「继续」的条件完全一致，
+  // 否则会出现按钮写着「发送」、实际却发「继续」的错位。
+  const CONTINUE_ARM_MS = 3000;
+  // 手机上拇指蹭一下屏幕，可能产生两次 click（间隔几十毫秒）。那不是「再点一下」，
+  // 是同一个动作的余震。所以第二次点击必须和第一次隔开一点点，太快的当没发生。
+  const CONTINUE_MIN_GAP = 220;
+  let armed = false;
+  let armedAt = 0;
+  let armedTimer = 0;
+
+  function isEmptyCompose() {
+    return !input.value.trim() && !pendingImages.length && !pendingDocs.length && !pendingQuote;
+  }
+
+  function paintSend() {
+    const empty = isEmptyCompose();
+    sendBtn.textContent = armed ? '继续' : '发送';
+    sendBtn.classList.toggle('armed', armed);
+    sendBtn.title = armed
+      ? '再点一下才发「继续」'
+      : (empty ? '空着点一下 = 继续' : '');
+  }
+
+  function disarm() {
+    if (armedTimer) { clearTimeout(armedTimer); armedTimer = 0 }
+    armed = false;
+    paintSend();
+  }
+
+  function arm() {
+    armed = true;
+    armedAt = Date.now();
+    paintSend();
+    // 摸黑躺着的时候看不见橙色，给一下很轻的震动：「碰到了，但还没发」
+    if (navigator.vibrate) { try { navigator.vibrate(12) } catch {} }
+    if (armedTimer) clearTimeout(armedTimer);
+    armedTimer = setTimeout(() => {
+      armedTimer = 0;
+      armed = false;
+      paintSend();
+    }, CONTINUE_ARM_MS);
+  }
+
   async function send() {
+    if (isEmptyCompose()) {
+      // 空框第一次点只是上膛。这一步不发请求，也不写记录——
+      // 她那边完全不知道你碰过按钮。
+      if (!armed) { arm(); return }
+      // 连击余震：当作这一次点击不存在，按钮继续停在橙色等真正的第二下
+      if (Date.now() - armedAt < CONTINUE_MIN_GAP) return
+      disarm();
+    } else if (armed) {
+      disarm();
+    }
     const originalText = input.value
     try {
       await sendInner()
@@ -3486,6 +3783,9 @@
       // 任何异常都不能让用户打的字消失：把原文放回输入框并提示
       if (!input.value) { input.value = originalText; autosize() }
       setStatus('发送出错：' + ((e && e.message) || e), false)
+    } finally {
+      // 发完输入框被清空，按钮要回到「发送」而不是停在橙色
+      disarm()
     }
   }
 
@@ -4214,7 +4514,9 @@
     input.style.height = 'auto';
     input.style.height = Math.min(input.scrollHeight, 120) + 'px';
   }
-  input.addEventListener('input', autosize);
+  // 打了字就立刻退出「继续」的上膛状态——哪怕只是敲了一个空格，
+  // 也说明这个人是有意在做事的，不是在误碰。
+  input.addEventListener('input', () => { autosize(); disarm(); });
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
       e.preventDefault();
@@ -4642,6 +4944,8 @@
       box.hidden = true;
       if (txt) txt.textContent = '';
     }
+    // 引了一段话也算「有内容」，按钮不该再是「继续」
+    paintSend();
   }
   const quotePreviewX = $('quote-preview-x');
   if (quotePreviewX) quotePreviewX.addEventListener('click', () => {

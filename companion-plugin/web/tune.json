@@ -17,5 +17,6 @@
   "reelChar": 15,
   "bodySync": false,
   "bodyType": "warudo",
-  "warudoPort": 39539
+  "warudoPort": 39539,
+  "screenCmd": false
 }

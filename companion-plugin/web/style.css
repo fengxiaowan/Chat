@@ -59,6 +59,18 @@ body.has-chat-bg .companion-layout {
   background: rgba(255,255,255,.72);
   border-bottom: 1px solid #e2e2e2;
 }
+/* 主栏：模块多的时候自己横滑，「⋯」和收起按钮固定在右边不跟着跑 */
+.mode-dock {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+.mode-dock::-webkit-scrollbar { display: none; }
 .mode-tab {
   border: 1px solid transparent;
   background: transparent;
@@ -67,12 +79,15 @@ body.has-chat-bg .companion-layout {
   padding: 5px 12px;
   border-radius: 999px;
   cursor: pointer;
+  flex: 0 0 auto;
+  white-space: nowrap;
 }
 .mode-tab:hover { background: rgba(0,0,0,.05); }
 .mode-tab.active { background: #fff; color: #333; border-color: #e2e2e2; }
 
 /* 收纳：不常用的模块折叠进「⋯」 */
-.mode-more { position: relative; }
+.mode-more { position: relative; flex: 0 0 auto; }
+.mode-more[hidden] { display: none; }
 .mode-more-btn { font-size: 15px; letter-spacing: 1px; padding: 3px 11px; }
 .mode-more-btn.open { background: #fff; border-color: #e2e2e2; }
 .mode-more-menu {
@@ -94,6 +109,48 @@ body.has-chat-bg .companion-layout {
 }
 .mode-more-item:hover { background: rgba(0,0,0,.05); }
 .mode-more-item.active { background: #f6f2ea; color: #333; }
+/* 收纳空着时的提示，顺带告诉人这里可以拖东西进来 */
+.mode-more-empty {
+  font-size: 12px; color: #a89b8c;
+  padding: 10px 12px; white-space: nowrap;
+}
+
+/* ---------- 模块拖拽 ---------- */
+/* 触摸时把滚动交给 JS 判断：拖够了才开始拖，否则还是正常滑动 */
+.mode-tab[data-mode], .mode-more-item[data-mode] {
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.mode-tab.dragging, .mode-more-item.dragging { opacity: .28; }
+/* 跟着手指走的那个影子。宽高和原位一致，所以看起来像「拿起来了」 */
+.mode-ghost {
+  position: fixed; z-index: 3000; pointer-events: none;
+  display: flex; align-items: center; justify-content: center;
+  box-sizing: border-box;
+  border-radius: 999px; background: #fff; color: #333;
+  border: 1px solid #dfd6c8;
+  box-shadow: 0 10px 24px rgba(60,50,40,.24);
+  font-size: 13px; padding: 5px 12px;
+  white-space: nowrap;
+  /* 别盖得太死：底下「⋯」变绿、变大的反馈要能透出来 */
+  opacity: .8;
+}
+/* 插到哪儿的提示：一根小绿条 */
+.drop-bar {
+  flex: 0 0 auto; width: 3px; height: 20px; border-radius: 2px;
+  background: #07c160; margin: 0 -2px;
+}
+/* 拖到「⋯」上时整个按钮亮起来、稍微放大，表示「松手就收进去」 */
+.mode-more-btn {
+  transition: transform .12s ease, background .12s ease, border-color .12s ease;
+}
+.mode-more-btn.drop-hot {
+  background: #d6f2e2; border-color: #07c160; color: #059a4c;
+  transform: scale(1.14);
+}
+body.dragging-mode, body.dragging-mode * { cursor: grabbing !important; }
 
 /* 折叠形象后，聊天窗口居中放大 */
 .companion-layout.collapsed {
@@ -1045,6 +1102,20 @@ footer {
 .send {
   border: 0; border-radius: 6px; padding: 9px 16px;
   background: #07c160; color: #fff; font-size: 14px; cursor: pointer;
+  /* 手机上别让双击去缩放页面，也别吃那 300ms 延迟 */
+  touch-action: manipulation;
+}
+/* 空框点了一下：只是上膛，还没发。颜色一变，就知道「刚才那下不算」 */
+.send.armed {
+  background: #e08b3c;
+  animation: send-armed 1.2s ease-in-out infinite;
+}
+@keyframes send-armed {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(224, 139, 60, .5); }
+  50%      { box-shadow: 0 0 0 5px rgba(224, 139, 60, 0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .send.armed { animation: none; }
 }
 .chat-img { max-width: 220px; max-height: 220px; border-radius: 8px; display: block; }
 .img-bubble { padding: 4px; }
@@ -1355,8 +1426,9 @@ footer {
   .mode-tabs {
     padding: 5px 8px;
     flex-wrap: nowrap;
-    overflow-x: auto;
-    overflow-y: hidden;
+  }
+  /* 横滑交给主栏自己，「⋯」固定在右边不跟着滚 */
+  .mode-dock {
     -webkit-overflow-scrolling: touch;
   }
   .mode-tab {

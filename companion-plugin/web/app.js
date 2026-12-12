@@ -4530,6 +4530,121 @@
   });
   sendBtn.addEventListener('click', send);
 
+  // ---------- 语音输入（长按输入框 / 点麦克风按钮） ----------
+  // 电脑上微信的语音输入是个全局热键，网页没法「调用」它，但可以替他按下：
+  //   长按输入框   -> 按下 Ctrl+Win，松手松开
+  //   点麦克风按钮 -> 第一次点按下不放，第二次点才松开
+  // 点按之所以也走 Ctrl+Win，是因为微信那个 Ctrl+Win+Shift 切换键实测无效；
+  // 只要"按住"这个语义成立，点两次也能拼出开关的效果。
+  // 录音和识别全在微信里做，网页不碰麦克风，也就不需要任何权限。
+  //
+  // 250ms 阈值 + 6px 位移判定：拖选文字时鼠标一定在动，动了就不该弹语音。
+  // 只对鼠标生效：触屏长按本来就是选词手势，接管了反而坏事。
+  const HOLD_MS = 250;
+  const MOVE_TOLERANCE = 6;
+  const composeEl = document.querySelector('.compose');
+  const voiceBtn = $('voice');
+  let holdTimer = null;
+  let holdActive = false;      // 长按已经真正开始录音
+  let pressX = 0;
+  let pressY = 0;
+  let toggled = false;         // 点按模式开着
+
+  function voiceKey(action) {
+    return fetch(BASE + '/voicekey', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action }),
+      keepalive: true,
+    }).then((r) => r.json()).catch(() => null);
+  }
+
+  function paint() {
+    const on = holdActive || toggled;
+    if (composeEl) composeEl.classList.toggle('listening', on);
+    if (voiceBtn) {
+      voiceBtn.classList.toggle('active', on);
+      voiceBtn.title = toggled ? '点一下结束' : '语音输入';
+    }
+  }
+
+  function stopHold() {
+    if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; }
+    if (!holdActive) return;
+    holdActive = false;
+    paint();
+    voiceKey('up');
+  }
+
+  input.addEventListener('pointerdown', (e) => {
+    if (e.pointerType !== 'mouse' || e.button !== 0) return;
+    if (holdTimer || holdActive || toggled) return;
+    pressX = e.clientX;
+    pressY = e.clientY;
+    holdTimer = setTimeout(() => {
+      holdTimer = null;
+      holdActive = true;
+      paint();
+      voiceKey('down').then((r) => {
+        // 桥没起来（微信没开、PowerShell 被策略挡了）就把状态收回来，
+        // 别让输入框一直显示"正在听"却什么都没发生。
+        if (!r || !r.ok) { holdActive = false; paint(); }
+      });
+    }, HOLD_MS);
+  });
+
+  // 一动就不是"按住不动"了：取消还没触发的计时。
+  // 已经触发的不取消——人说话时手本来就会抖。
+  window.addEventListener('pointermove', (e) => {
+    if (!holdTimer) return;
+    if (Math.abs(e.clientX - pressX) > MOVE_TOLERANCE || Math.abs(e.clientY - pressY) > MOVE_TOLERANCE) {
+      clearTimeout(holdTimer);
+      holdTimer = null;
+    }
+  });
+
+  // 松手、指针被系统收走、页面失焦，三种情况都要放手，
+  // 否则 Ctrl+Win 会一直按着，开始菜单会乱弹。
+  window.addEventListener('pointerup', stopHold);
+  window.addEventListener('pointercancel', stopHold);
+  window.addEventListener('blur', stopHold);
+
+  // 长按期间别让浏览器把鼠标拖成选区，那样观感很乱
+  composeEl?.addEventListener('selectstart', (e) => {
+    if (holdActive) e.preventDefault();
+  });
+
+  // 点麦克风：一次开、一次关
+  if (voiceBtn) {
+    // 关键：别让按钮抢走焦点。微信识别完是往「当前焦点」里打字的，
+    // 焦点跑到按钮上就打不进去，只能退到剪贴板——这就是"文字进了剪贴板"的原因。
+    // 在 mousedown 上取消默认行为是拦焦点最稳的办法，且不影响 click 触发。
+    voiceBtn.addEventListener('mousedown', (e) => e.preventDefault());
+
+    voiceBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      if (holdActive) return;          // 长按正进行中，别打架
+      // 开录之前先把焦点还给输入框，双保险
+      input.focus();
+      // 开着就松开，没开就按下不放——微信那边看到的是"一直按着 Ctrl+Win"
+      voiceKey(toggled ? 'up' : 'tap').then((r) => {
+        if (!r || !r.ok) return;
+        toggled = r.mode === 'tap';
+        paint();
+      });
+    });
+    // 页面重开时把状态拉回来：万一上次是「点开着」就关掉了页面，
+    // 按钮得显示成正在听，否则第一次点会变成"关"，用户会以为坏了。
+    voiceKey('').then((r) => {
+      if (r && r.ok) { toggled = r.mode === 'tap'; paint(); }
+    });
+  }
+  // 关页面时立刻松手。否则 Ctrl+Win 会一直按着，要等 120 秒兜底才放，
+  // 这期间在任何地方打字都会变成 Ctrl+Win+X 的快捷键。
+  window.addEventListener('pagehide', () => {
+    if (toggled) voiceKey('up');
+  });
+
   // ---------- 会话切换 ----------
   const panel = $('panel');
 

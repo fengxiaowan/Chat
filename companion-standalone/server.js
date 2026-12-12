@@ -8,7 +8,8 @@ import { execSync } from 'node:child_process'
 import { readFileSync, existsSync, appendFileSync, statSync, openSync, readSync, closeSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { gzipSync, brotliCompressSync } from 'node:zlib'
-import { apply as applyPlugin, goAuthToken } from '../companion-plugin/index.js'
+import { apply as applyPlugin, goAuthToken, checkAuth } from '../companion-plugin/index.js'
+import { voiceKeyDown, voiceKeyTap, voiceKeyUp, voiceKeyMode, voiceKeyShutdown } from './voice-key.js'
 
 const CONFIG_PATH = fileURLToPath(new URL('./config.json', import.meta.url))
 const LOCAL_CONFIG_PATH = fileURLToPath(new URL('./config.local.json', import.meta.url))
@@ -161,6 +162,44 @@ const ctx = {
 }
 
 applyPlugin(ctx)
+
+// ---------- 长按输入框 → 触发微信语音输入 ----------
+// 前端按住输入框超过阈值就调这里：action=down 模拟按下 Ctrl+Win，action=up 松开。
+// 录音与识别全程在微信进程里完成，这里只负责发键。
+// 挂在 server.js 而不是插件里，是因为它是 Windows 专属能力，
+// 插件本身还要在别的平台跑。
+async function voiceKeyHandler(req, res) {
+  if (!checkAuth(req.headers)) {
+    sendJsonLocal(res, 401, { ok: false, error: 'unauthorized' })
+    return
+  }
+  let body = ''
+  try {
+    for await (const chunk of req) body += chunk
+  } catch {}
+  let action = ''
+  try { action = String(JSON.parse(body || '{}').action || '') } catch {}
+  try {
+    if (action === 'down') {
+      sendJsonLocal(res, 200, await voiceKeyDown())
+      return
+    }
+    if (action === 'tap') {
+      sendJsonLocal(res, 200, await voiceKeyTap())
+      return
+    }
+    if (action === 'up') {
+      sendJsonLocal(res, 200, await voiceKeyUp())
+      return
+    }
+    sendJsonLocal(res, 200, { ok: true, mode: voiceKeyMode() })
+  } catch (error) {
+    // 桥挂了也要让前端知道，好把 UI 收回来，而不是一直显示"正在听"
+    sendJsonLocal(res, 500, { ok: false, error: String((error && error.message) || error) })
+  }
+}
+
+routes.push({ kind: 'exact', path: '/liao/voicekey', handler: voiceKeyHandler })
 
 // ---------- 路由匹配 + HTTP 服务 ----------
 
@@ -522,6 +561,12 @@ process.on('unhandledRejection', (err) => {
 process.on('uncaughtException', (err) => {
   logLine('uncaughtException', String((err && err.stack) || err).slice(0, 500))
 })
+
+// 退出前必须把 Ctrl+Win 松开：进程没了但键还按着，系统会一直以为 Win 被按住。
+for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+  process.on(sig, () => { try { voiceKeyShutdown() } catch {}; process.exit(0) })
+}
+process.on('exit', () => { try { voiceKeyShutdown() } catch {} })
 
 // 端口被占用（常见：重复启动、旧实例没退）时立刻退出，绝不“装活”。
 // 之前 EADDRINUSE 被下面的 uncaughtException 兜底吞掉，进程不退出但也没在监听，

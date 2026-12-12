@@ -1099,6 +1099,30 @@ footer {
   background: #fff;
 }
 #input:focus { border-color: #b6d99b; }
+/* 长按说话中：整条输入框亮起来，告诉人「现在可以说了」。
+   微信的语音面板会同时弹出来，这里是网页这侧的呼应。 */
+.compose.listening #input {
+  border-color: #07c160;
+  box-shadow: 0 0 0 3px rgba(7, 193, 96, .16);
+  background: #f7fdf9;
+}
+/* 只压暗附件按钮，别把麦克风自己也压暗了（它正在闪） */
+.compose.listening #attach { opacity: .25; }
+.compose.listening #send { opacity: .45; }
+/* 麦克风按钮：正在听的时候要一眼看得出来，否则忘了关会一直占着麦克风 */
+.voice { font-size: 17px; transition: opacity .15s; }
+.voice.active {
+  opacity: 1;
+  color: #07c160;
+  animation: voice-pulse 1.1s ease-in-out infinite;
+}
+@keyframes voice-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: .35; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .voice.active { animation: none; }
+}
 .send {
   border: 0; border-radius: 6px; padding: 9px 16px;
   background: #07c160; color: #fff; font-size: 14px; cursor: pointer;

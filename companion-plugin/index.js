@@ -210,7 +210,7 @@ function headerValue(headers, name) {
   return String(headers[name] || '')
 }
 
-function checkAuth(headers) {
+export function checkAuth(headers) {
   const pw = authPassword()
   if (!pw) return true
   const cookie = headerValue(headers, 'cookie')

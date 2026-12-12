@@ -1211,10 +1211,13 @@ footer {
 .panel h2 { margin: 4px 0 16px; font-size: 17px; }
 .field { display: block; margin: 14px 0 6px; }
 .field span { display: block; font-size: 12px; color: #666; margin-bottom: 6px; }
-.field input, .field textarea {
+.field input:not([type="checkbox"]):not([type="radio"]), .field textarea {
   width: 100%; border: 1px solid #ddd; border-radius: 6px;
   padding: 9px 10px; font: inherit; font-size: 14px; outline: none;
 }
+.field input[type="checkbox"], .field input[type="radio"] { width: auto; flex: 0 0 auto; }
+.field .checkbox { white-space: nowrap; }
+.body-types { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 8px 0 2px; }
 .hint { font-size: 11px; color: #999; margin: 4px 0 0; line-height: 1.6; }
 .row-btns { display: flex; gap: 8px; margin-top: 20px; }
 .row-btns button {

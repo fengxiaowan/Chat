@@ -1,0 +1,7 @@
+C:\Users\lyy44\Documents\deepseek-harness\default-workspace\chill-body\obj\Release\ChillBody.csproj.AssemblyReference.cache
+C:\Users\lyy44\Documents\deepseek-harness\default-workspace\chill-body\obj\Release\ChillBody.GeneratedMSBuildEditorConfig.editorconfig
+C:\Users\lyy44\Documents\deepseek-harness\default-workspace\chill-body\obj\Release\ChillBody.AssemblyInfoInputs.cache
+C:\Users\lyy44\Documents\deepseek-harness\default-workspace\chill-body\obj\Release\ChillBody.AssemblyInfo.cs
+C:\Users\lyy44\Documents\deepseek-harness\default-workspace\chill-body\obj\Release\ChillBody.csproj.CoreCompileInputs.cache
+C:\Users\lyy44\Documents\deepseek-harness\default-workspace\chill-body\bin\Release\ChillBody.dll
+C:\Users\lyy44\Documents\deepseek-harness\default-workspace\chill-body\obj\Release\ChillBody.dll

@@ -25,6 +25,7 @@ import * as DOC_STORE from './doc-store.js'
 import * as SHELF_STORE from './shelf-store.js'
 import { createBodySync, buildDirectiveFragment, parseDirectives, gestureFromText, standFromText, modeFromText, MODES, MAINTAINED_MODES, EXPRESSIONS, GESTURES } from './body-sync.js'
 import { createWarudoVmc } from './warudo-vmc.js'
+import { createChillBody } from './body-chill.js'
 import { peek, screenshot, shrink, markLooking, journal as roomJournal } from './room.js'
 
 // 书架/书桌暂时停用：入口隐藏、聊天注入全部关闭、接口返回 503。
@@ -3268,6 +3269,15 @@ function exploreSelection(cfg) {
 const BODY_SYNC_CACHE = new Map()
 function bodySyncFor(cfg) {
   const type = String((cfg && cfg.bodyType) || 'xiaoxiaobai').toLowerCase()
+  // chill：《Chill with You》里的聪音。文字和语音都在网页这边，游戏里只播一个动作。
+  if (type === 'chill') {
+    const host = String((cfg && cfg.chillHost) || '127.0.0.1').trim() || '127.0.0.1'
+    const port = Number((cfg && cfg.chillPort) || 39540) || 39540
+    const key = `chill|${host}|${port}`
+    let inst = BODY_SYNC_CACHE.get(key)
+    if (!inst) { inst = createChillBody({ host, port }); BODY_SYNC_CACHE.set(key, inst) }
+    return inst
+  }
   if (type === 'warudo') {
     const host = String((cfg && cfg.warudoHost) || '127.0.0.1').trim() || '127.0.0.1'
     const port = Number((cfg && cfg.warudoPort) || 39539) || 39539
@@ -4172,7 +4182,7 @@ async function tunePost(req, res) {
   }
   const patch = {}
   if (body && typeof body.bodySync === 'boolean') patch.bodySync = body.bodySync
-  if (body && typeof body.bodyType === 'string' && ['xiaoxiaobai', 'warudo'].includes(body.bodyType)) {
+  if (body && typeof body.bodyType === 'string' && ['xiaoxiaobai', 'warudo', 'chill'].includes(body.bodyType)) {
     patch.bodyType = body.bodyType
   }
   if (body && typeof body.bodyUrl === 'string' && body.bodyUrl.trim()) {
@@ -4183,6 +4193,9 @@ async function tunePost(req, res) {
   }
   if (body && body.warudoPort != null && Number.isFinite(Number(body.warudoPort))) {
     patch.warudoPort = Number(body.warudoPort)
+  }
+  if (body && body.chillPort != null && Number.isFinite(Number(body.chillPort))) {
+    patch.chillPort = Number(body.chillPort)
   }
   if (!Object.keys(patch).length) return sendJson(res, 400, { error: 'nothing to update' })
   try {

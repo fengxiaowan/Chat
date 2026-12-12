@@ -16,7 +16,8 @@
   "reelUserTurns": 8,
   "reelChar": 15,
   "bodySync": false,
-  "bodyType": "warudo",
+  "bodyType": "chill",
+  "chillPort": 39540,
   "warudoPort": 39539,
   "screenCmd": false
 }

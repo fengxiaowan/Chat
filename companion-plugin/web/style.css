@@ -1123,6 +1123,11 @@ footer {
 @media (prefers-reduced-motion: reduce) {
   .voice.active { animation: none; }
 }
+/* 只在真正的触屏设备上隐藏。窗口拉窄不算——那还是鼠标在操作，
+   功能照样能用，藏起来反而莫名其妙。 */
+@media (hover: none) and (pointer: coarse) {
+  .voice { display: none; }
+}
 .send {
   border: 0; border-radius: 6px; padding: 9px 16px;
   background: #07c160; color: #fff; font-size: 14px; cursor: pointer;

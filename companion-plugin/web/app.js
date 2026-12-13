@@ -4544,11 +4544,34 @@
   const MOVE_TOLERANCE = 6;
   const composeEl = document.querySelector('.compose');
   const voiceBtn = $('voice');
+  // 只有鼠标设备才接这条路：手机/平板上按钮已由 CSS 隐藏，也不必白发一次状态请求
+  const canVoice = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
   let holdTimer = null;
   let holdActive = false;      // 长按已经真正开始录音
   let pressX = 0;
   let pressY = 0;
   let toggled = false;         // 点按模式开着
+  let suppressHoldOnce = false; // 刚被"点别处"中断，这一次点击别再触发长按
+
+  function startTap() {
+    input.focus();   // 焦点必须先在输入框，否则识别结果只能落进剪贴板
+    voiceKey('tap').then((r) => {
+      if (!r || !r.ok) return;
+      toggled = r.mode === 'tap';
+      paint();
+    });
+  }
+
+  function stopTap() {
+    if (!toggled) return;
+    toggled = false;
+    paint();
+    // 焦点必须回到输入框。微信是"结束录音之后，往当前焦点里粘贴"的：
+    // 如果刚点的是侧栏，焦点已经在侧栏元素上，粘贴落不下去，只能退到剪贴板。
+    // 放在 up 的响应之后，是因为那时微信才刚收到松开、正要开始识别。
+    const done = voiceKey('up');
+    Promise.resolve(done).then(() => { try { input.focus(); } catch {} });
+  }
 
   function voiceKey(action) {
     return fetch(BASE + '/voicekey', {
@@ -4577,6 +4600,7 @@
   }
 
   input.addEventListener('pointerdown', (e) => {
+    if (suppressHoldOnce) { suppressHoldOnce = false; return; }
     if (e.pointerType !== 'mouse' || e.button !== 0) return;
     if (holdTimer || holdActive || toggled) return;
     pressX = e.clientX;
@@ -4615,7 +4639,7 @@
   });
 
   // 点麦克风：一次开、一次关
-  if (voiceBtn) {
+  if (voiceBtn && canVoice) {
     // 关键：别让按钮抢走焦点。微信识别完是往「当前焦点」里打字的，
     // 焦点跑到按钮上就打不进去，只能退到剪贴板——这就是"文字进了剪贴板"的原因。
     // 在 mousedown 上取消默认行为是拦焦点最稳的办法，且不影响 click 触发。
@@ -4624,14 +4648,8 @@
     voiceBtn.addEventListener('click', (e) => {
       e.preventDefault();
       if (holdActive) return;          // 长按正进行中，别打架
-      // 开录之前先把焦点还给输入框，双保险
-      input.focus();
-      // 开着就松开，没开就按下不放——微信那边看到的是"一直按着 Ctrl+Win"
-      voiceKey(toggled ? 'up' : 'tap').then((r) => {
-        if (!r || !r.ok) return;
-        toggled = r.mode === 'tap';
-        paint();
-      });
+      if (toggled) { stopTap(); return; }
+      startTap();
     });
     // 页面重开时把状态拉回来：万一上次是「点开着」就关掉了页面，
     // 按钮得显示成正在听，否则第一次点会变成"关"，用户会以为坏了。
@@ -4639,6 +4657,35 @@
       if (r && r.ok) { toggled = r.mode === 'tap'; paint(); }
     });
   }
+  // 点页面任何别的地方都能结束；没在录音时，点聊天背景那块空白就直接开始说话，
+  // 免得每次去够那个小按钮。
+  //
+  // 背景区域有两种形态，靠 target 自然区分，不用去读"侧栏展开没展开"：
+  //   展开侧栏时，两侧露在布局之外，target 是 body；
+  //   收起侧栏时，layout 仍是 1180px 宽、phone 居中，两侧空白属于 layout 自己，
+  //   target 就是 .companion-layout 这个元素。
+  // 用 capture 阶段：抢在输入框自己的 pointerdown 之前，好把"这一次点击"标记成已处理。
+  const layoutEl = $('companion-layout');
+  const isBackdrop = (el) => el === document.body || el === document.documentElement ||
+    (!!layoutEl && el === layoutEl);
+
+  document.addEventListener('pointerdown', (e) => {
+    const onVoiceBtn = !!(voiceBtn && voiceBtn.contains(e.target));
+
+    if (toggled) {
+      if (onVoiceBtn) return;       // 点按钮自己走开关逻辑
+      stopTap();                    // 点任何别处都算结束
+      if (e.target === input) suppressHoldOnce = true;  // 别又触发长按说话
+      return;
+    }
+
+    if (onVoiceBtn) return;
+    if (!isBackdrop(e.target)) return;
+    // 拦住默认行为，否则焦点会被 body 抢走，识别结果又掉进剪贴板
+    e.preventDefault();
+    startTap();
+  }, true);
+
   // 关页面时立刻松手。否则 Ctrl+Win 会一直按着，要等 120 秒兜底才放，
   // 这期间在任何地方打字都会变成 Ctrl+Win+X 的快捷键。
   window.addEventListener('pagehide', () => {

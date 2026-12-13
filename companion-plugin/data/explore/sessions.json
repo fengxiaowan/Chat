@@ -1,5 +1,16 @@
 [
   {
+    "id": "x-cf9b8e13-594",
+    "title": "人形机器人发展到什么程度了？陪伴型，长得好看的，可以植入自己的AI的",
+    "status": "done",
+    "startedAt": "2026-12-13T01:52:52.193Z",
+    "endedAt": "2026-12-13T01:55:00.632Z",
+    "reason": "budget",
+    "cost": null,
+    "steps": 11,
+    "test": false
+  },
+  {
     "id": "x-288f1ef4-8ac",
     "title": "GitHub 上有没有现成的、只用一个舵机驱动来回摆动的尾巴机构（仿生尾巴或宠物",
     "status": "done",

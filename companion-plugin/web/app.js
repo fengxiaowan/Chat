@@ -4669,18 +4669,27 @@
   const isBackdrop = (el) => el === document.body || el === document.documentElement ||
     (!!layoutEl && el === layoutEl);
 
+  // 只认页面右下四分之一里的背景，不是整片背景——整片太大，容易误触。
+  // 背景区其实是左右两条竖条，取右侧那条的下半部分，正好是总面积的四分之一；
+  // 用视口坐标算，不用管侧栏展开没展开：isBackdrop 已经按 target 兜住了两种形态，
+  // 这里只管"落在哪个象限"，两者取交集就是右下那块的背景。
+  // clientX/clientY 是视口坐标，跟背景图的 fixed 定位同一套坐标系，缩放也不会错位。
+  const inBottomRightQuad = (e) =>
+    e.clientX >= window.innerWidth / 2 && e.clientY >= window.innerHeight / 2;
+
   document.addEventListener('pointerdown', (e) => {
     const onVoiceBtn = !!(voiceBtn && voiceBtn.contains(e.target));
 
     if (toggled) {
       if (onVoiceBtn) return;       // 点按钮自己走开关逻辑
-      stopTap();                    // 点任何别处都算结束
+      stopTap();                    // 点任何别处都算结束（中断不限于四分之一）
       if (e.target === input) suppressHoldOnce = true;  // 别又触发长按说话
       return;
     }
 
     if (onVoiceBtn) return;
     if (!isBackdrop(e.target)) return;
+    if (!inBottomRightQuad(e)) return;
     // 拦住默认行为，否则焦点会被 body 抢走，识别结果又掉进剪贴板
     e.preventDefault();
     startTap();

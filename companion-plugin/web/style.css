@@ -1524,3 +1524,87 @@ footer {
 .desk-card { background: #fbf7ee; border-radius: 8px; padding: 8px 10px; }
 .desk-card-title { font-size: 12px; color: #8a7a5e; }
 .desk-card-body { font-size: 12px; color: #555; line-height: 1.6; margin-top: 2px; }
+
+/* 罗盘：散步时的随机选路 */
+.compass-shell {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 14px;
+  background: radial-gradient(circle at 50% 30%, #fffdf9 0%, #f9f1ec 60%, #f3e8e2 100%);
+  overflow: auto;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.compass-shell[hidden] { display: none; }
+.compass-head { width: 100%; display: flex; align-items: center; gap: 8px; }
+.compass-title { font-size: 15px; font-weight: 600; color: #5c5348; flex: 1; }
+.compass-opts {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  background: rgba(255,255,255,.8);
+  border: 1px solid #e6d9d2;
+  border-radius: 999px;
+  cursor: default;
+}
+.compass-opt {
+  border: 0;
+  background: transparent;
+  color: #8a7a72;
+  font-size: 13px;
+  padding: 5px 14px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.compass-opt:hover { background: rgba(0,0,0,.04); }
+.compass-opt.active { background: #fff; color: #b0563f; font-weight: 600; box-shadow: 0 1px 2px rgba(90,60,40,.12); }
+.compass-custom { display: flex; gap: 6px; align-items: center; cursor: default; }
+.compass-custom[hidden] { display: none; }
+.compass-custom input {
+  width: 64px;
+  padding: 5px 8px;
+  border: 1px solid #e0d2c9;
+  border-radius: 8px;
+  background: #fff;
+  color: #5c5348;
+  font: inherit;
+  font-size: 13px;
+  text-align: center;
+}
+.compass-btn {
+  border: 1px solid #e0d2c9;
+  background: #fff;
+  color: #6f6250;
+  font-size: 13px;
+  padding: 5px 12px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.compass-btn:hover { background: #faf5f1; }
+.compass-stage {
+  width: min(300px, 78%);
+  aspect-ratio: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.compass-dial { width: 100%; height: 100%; display: block; }
+.compass-wedge { fill: #fffdfb; stroke: #e3d3ca; stroke-width: 1; }
+.compass-num { fill: #9b8a80; font-weight: 500; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+.compass-seg.hit .compass-wedge { fill: #f7d7cb; stroke: #d9a58f; }
+.compass-seg.hit .compass-num { fill: #9c4a30; font-weight: 600; }
+.compass-needle-main { fill: #b0563f; }
+.compass-needle-tail { fill: #d9b8ac; }
+.compass-hub { fill: #fffdfb; stroke: #b0563f; stroke-width: 3; }
+.compass-result { font-size: 22px; font-weight: 600; color: #5c5348; letter-spacing: 1px; }
+.compass-hint { font-size: 12px; color: #a28b7f; }
+@media (max-width: 760px) {
+  .compass-shell { gap: 8px; padding: 10px; }
+  .compass-stage { width: min(230px, 60%); }
+  .compass-result { font-size: 20px; }
+}

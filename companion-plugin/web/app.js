@@ -53,6 +53,10 @@
     };
     splitBar.addEventListener('pointerup', endDrag);
     splitBar.addEventListener('pointercancel', endDrag);
+    // 触摸屏上浏览器会做「触摸修正」：点到细小的、不可点击的元素时，会就近改派给旁边
+    // 可点击的大元素。罗盘整块都能点，14px 的分隔条就被它吃掉了，拖不动。
+    // 挂一个空 click 监听，让分隔条被认成可点击目标，触摸修正就不会改派。
+    splitBar.addEventListener('click', () => {});
   }
 
   const BASE = '/liao';
@@ -621,6 +625,7 @@
     const drawShell = $('draw-shell');
     const xiangqiShell = $('xiangqi-shell');
     const albumShell = $('album-shell');
+    const compassShell = $('compass-shell');
     const mapShell = $('map-shell');
     const exploreShell = $('explore-shell');
     const shelfShell = $('shelf-shell');
@@ -639,6 +644,7 @@
     if (drawShell) drawShell.hidden = mode !== 'draw';
     if (xiangqiShell) xiangqiShell.hidden = mode !== 'xiangqi';
     if (albumShell) albumShell.hidden = mode !== 'album';
+    if (compassShell) { compassShell.hidden = mode !== 'compass'; compassShell.style.display = mode === 'compass' ? '' : 'none' }
     if (mode === 'avatar') return;
     if (mode === 'memo') {
       localStorage.setItem('companion.panelMode.v1', mode);
@@ -658,6 +664,10 @@
     if (mode === 'album') {
       localStorage.setItem('companion.panelMode.v1', mode);
       loadAlbums();
+      return;
+    }
+    if (mode === 'compass') {
+      localStorage.setItem('companion.panelMode.v1', mode);
       return;
     }
     if (mode === 'map') {
@@ -710,6 +720,7 @@
     draw:    { icon: '🖍', label: '画板',   title: '画板' },
     map:     { icon: '🗺', label: '散步纸', title: '散步纸' },
     xiangqi: { icon: '🏮', label: '中国象棋', title: '中国象棋' },
+    compass: { icon: '🧭', label: '罗盘',   title: '罗盘' },
     avatar:  { icon: 'ฅ', label: '形象',   title: '形象' },
   };
   // 暂时彻底隐藏的模块：不生成按钮，存档里指向它也会回退到五子棋。
@@ -719,7 +730,7 @@
   const LAYOUT_KEY = 'companion.modeLayout.v1';
   const DEFAULT_LAYOUT = {
     dock: ['gomoku', 'memo', 'album', 'explore'],
-    more: ['game', 'draw'],
+    more: ['game', 'draw', 'compass'],
   };
 
   // 读布局：以默认值为底，去掉隐藏的、不认识的、重复的，
@@ -1004,7 +1015,204 @@
   const savedMode = VALID_MODES.includes(storedMode) ? storedMode : 'gomoku'
   localStorage.setItem('companion.panelMode.v1', savedMode)
   // 延迟恢复：等模块初始化完（棋盘等），避免 TDZ
-  setTimeout(() => { activateMode(savedMode) }, 0)
+  setTimeout(() => { activateMode(savedMode) }, 0);
+
+  // ---------- 罗盘 ----------
+  // 就是个随机数工具：面前有几条路就选几，转一下落一个扇区，自己把扇区对应到路上。
+  // 不显示左右方位——路不一定是左右排的，说了反而出戏。
+  (function initCompass() {
+    const shell = $('compass-shell');
+    const svg = $('compass-dial');
+    const resultEl = $('compass-result');
+    const hintEl = $('compass-hint');
+    const optsEl = $('compass-opts');
+    const customEl = $('compass-custom');
+    const numEl = $('compass-n');
+    const okEl = $('compass-n-ok');
+    if (!shell || !svg) return;
+
+    const CX = 120, CY = 120, R = 104;
+    const KEY_N = 'companion.compass.n';
+    const MIN_N = 2, MAX_N = 12;
+    const PRESETS = [2, 3, 4];
+
+    let n = 3;
+    let customN = 5;
+    try {
+      const saved = parseInt(localStorage.getItem(KEY_N) || '', 10);
+      if (saved >= MIN_N && saved <= MAX_N) n = saved;
+      if (!PRESETS.includes(n)) customN = n;
+    } catch {}
+
+    let angle = 0;        // 指针角度：度，顺时针，0 = 正上
+    let spinning = false;
+    let spinToken = 0;    // 递增，用来作废正在跑的动画帧
+    let needleEl = null;
+
+    // 角度 a（0 在正上，顺时针为正）半径 r 处的坐标
+    function polar(a, r) {
+      const t = (a * Math.PI) / 180;
+      return [CX + r * Math.sin(t), CY - r * Math.cos(t)];
+    }
+
+    // 均匀随机整数（crypto 不够用时退回 Math.random）
+    function randInt(max) {
+      if (max <= 1) return 0;
+      try {
+        if (window.crypto && window.crypto.getRandomValues) {
+          const buf = new Uint32Array(1);
+          const lim = Math.floor(0x100000000 / max) * max;
+          let v;
+          do { window.crypto.getRandomValues(buf); v = buf[0] } while (v >= lim);
+          return v % max;
+        }
+      } catch {}
+      return Math.floor(Math.random() * max);
+    }
+
+    function renderDial() {
+      const step = 360 / n;
+      // 2 等分时按竖直方向切（左右各一半），不是上下切
+      const base = n === 2 ? -90 : 0;
+      const numSize = n <= 6 ? 16 : n <= 9 ? 13 : 11;
+      let html = '';
+      for (let i = 0; i < n; i++) {
+        const center = base + i * step;
+        let shape = '';
+        if (n === 1) {
+          shape = `<circle class="compass-wedge" cx="${CX}" cy="${CY}" r="${R}"/>`;
+        } else {
+          const a1 = center - step / 2;
+          const a2 = a1 + step;
+          const [x1, y1] = polar(a1, R);
+          const [x2, y2] = polar(a2, R);
+          const large = step > 180 ? 1 : 0;
+          shape = `<path class="compass-wedge" d="M ${CX} ${CY} L ${x1.toFixed(2)} ${y1.toFixed(2)} A ${R} ${R} 0 ${large} 1 ${x2.toFixed(2)} ${y2.toFixed(2)} Z"/>`;
+        }
+        const [lx, ly] = polar(center, R * 0.62);
+        html += `<g class="compass-seg" data-i="${i}">${shape}` +
+          `<text class="compass-num" x="${lx.toFixed(2)}" y="${ly.toFixed(2)}" font-size="${numSize}">${i + 1}</text></g>`;
+      }
+      // 指针画在最上层；形状朝上，旋转即指向对应角度
+      html += `<g class="compass-needle" transform="rotate(${angle} ${CX} ${CY})">` +
+        `<polygon class="compass-needle-tail" points="${CX},${CY + R * 0.34} ${CX + 5},${CY} ${CX - 5},${CY}"/>` +
+        `<polygon class="compass-needle-main" points="${CX},${CY - R + 12} ${CX + 6},${CY} ${CX - 6},${CY}"/>` +
+        `<circle class="compass-hub" cx="${CX}" cy="${CY}" r="7.5"/></g>`;
+      svg.innerHTML = html;
+      needleEl = svg.querySelector('.compass-needle');
+    }
+
+    function resetText() {
+      if (resultEl) resultEl.textContent = '点一下';
+      if (hintEl) hintEl.textContent = '面前有几条路，就选几';
+    }
+
+    function paintOpts() {
+      if (!optsEl) return;
+      const preset = PRESETS.includes(n);
+      optsEl.querySelectorAll('.compass-opt').forEach((b) => {
+        const v = Number(b.dataset.n);
+        b.classList.toggle('active', v === 0 ? !preset : v === n);
+      });
+      if (customEl) customEl.hidden = preset;
+      if (numEl && !preset) numEl.value = String(n);
+    }
+
+    function setN(v) {
+      const val = Math.max(MIN_N, Math.min(MAX_N, Math.round(Number(v)) || 3));
+      n = val;
+      if (!PRESETS.includes(n)) customN = n;
+      try { localStorage.setItem(KEY_N, String(n)) } catch {}
+      spinToken++;          // 作废进行中的动画
+      spinning = false;
+      angle = 0;
+      renderDial();
+      paintOpts();
+      resetText();
+    }
+
+    function spin() {
+      if (spinning) return;
+      spinning = true;
+      const token = ++spinToken;
+      const idx = randInt(n);
+      const step = 360 / n;
+      // 2 等分时按竖直方向切（左右各一半），不是上下切
+      const base = n === 2 ? -90 : 0;
+      // 落在扇区中心附近，留点余量别贴边
+      const target = base + idx * step + (Math.random() - 0.5) * step * 0.5;
+      const cur = ((angle % 360) + 360) % 360;
+      const delta = ((target - cur) % 360 + 360) % 360;
+      const from = angle;
+      const to = from + 4 * 360 + delta;   // 转四圈再落
+      const dur = 2500;
+      const t0 = performance.now();
+
+      svg.querySelectorAll('.compass-seg.hit').forEach((el) => el.classList.remove('hit'));
+      if (resultEl) resultEl.textContent = '转…';
+      if (hintEl) hintEl.textContent = '';
+
+      function frame(now) {
+        if (token !== spinToken) return;
+        const p = Math.min(1, (now - t0) / dur);
+        const eased = 1 - Math.pow(1 - p, 4);
+        const wobble = 4 * Math.sin(p * Math.PI * 6) * Math.pow(1 - p, 2);  // 收尾时抖一下
+        angle = from + (to - from) * eased + wobble;
+        if (needleEl) needleEl.setAttribute('transform', `rotate(${angle.toFixed(2)} ${CX} ${CY})`);
+        if (p < 1) { requestAnimationFrame(frame); return; }
+        angle = to;
+        if (needleEl) needleEl.setAttribute('transform', `rotate(${angle.toFixed(2)} ${CX} ${CY})`);
+        const seg = svg.querySelector(`.compass-seg[data-i="${idx}"]`);
+        if (seg) seg.classList.add('hit');
+        if (resultEl) resultEl.textContent = `走第 ${idx + 1} 条`;
+        if (hintEl) hintEl.textContent = '再点一下，再转一次';
+        spinning = false;
+        try { if (navigator.vibrate) navigator.vibrate(18) } catch {}
+      }
+      requestAnimationFrame(frame);
+    }
+
+    function applyCustom() {
+      if (!numEl) return;
+      const v = parseInt(numEl.value, 10);
+      if (!Number.isFinite(v)) return;
+      const c = Math.max(MIN_N, Math.min(MAX_N, v));
+      customN = c;
+      setN(c);
+      numEl.value = String(c);
+    }
+
+    if (optsEl) {
+      optsEl.addEventListener('click', (e) => {
+        const b = e.target.closest('.compass-opt');
+        if (!b || spinning) return;
+        const v = Number(b.dataset.n);
+        if (v === 0) {
+          // 「其他」：露出输入框，等一个数字
+          optsEl.querySelectorAll('.compass-opt').forEach((x) => x.classList.toggle('active', Number(x.dataset.n) === 0));
+          if (customEl) customEl.hidden = false;
+          if (numEl) { numEl.value = String(PRESETS.includes(n) ? customN : n); numEl.focus(); numEl.select && numEl.select() }
+          return;
+        }
+        setN(v);
+      });
+    }
+    if (okEl) okEl.addEventListener('click', applyCustom);
+    if (numEl) {
+      numEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); applyCustom() } });
+      numEl.addEventListener('change', applyCustom);
+    }
+
+    // 点空白处（除选项区和自定义输入）就转
+    shell.addEventListener('click', (e) => {
+      if (e.target.closest('.compass-opts, .compass-custom')) return;
+      spin();
+    });
+
+    renderDial();
+    paintOpts();
+    resetText();
+  })();
 
   // ---------- 消息管理（勾选删除） ----------
   // 右上角 🗑 进入管理模式：每条消息左边出现勾选框，输入栏变成「确定删除」。
@@ -2571,6 +2779,10 @@
   function stopAllTts() {
     try { getAudio().pause(); } catch {}
     ttsQueue = [];
+    // 必须归零。以前只清队列和回调，不重置这个标志：一旦 playEndCb 被清掉，
+    // 接力链就断在 step 外面，ttsQueueActive 永远停在 true，
+    // 之后 enqueueTts 看到 true 不再启动泵——自动连读整个失效，只能刷新页面。
+    ttsQueueActive = false;
     if (playingEl) playingEl.classList.remove('playing');
     playingEl = null;
     playEndCb = null;
@@ -2679,7 +2891,8 @@
     bubbleEl.title = '这句没读出来，点右边的 ↻ 重下'
   }
 
-  // 点 ↻：转起来 → 强制重下 → 转完停下并播放一次。
+  // 点 ↻：转起来 → 强制重下 → 从这句开始重读，然后接着往下读。
+  // 跟点击气泡走同一套 playFrom，不再自己维护队列状态。
   async function retryBubbleTts(text, bubbleEl, btn) {
     const key = String(text || '').trim()
     if (!key) return
@@ -2688,32 +2901,44 @@
     bubbleEl.classList.remove('tts-bad')
     try {
       const url = await redownloadTts(key, { markBad: false })
-      if (url) {
-        // 重下成功：直接用新的播一次
-        const a = getAudio()
-        try { a.pause() } catch {}
-        stopAllTts()
-        playingEl = bubbleEl
-        bubbleEl.classList.add('playing')
-        avatarState('speaking')
-        a.muted = false
-        a.src = url
-        a.play().catch(() => { markBubbleBad(bubbleEl); finishPlay() })
-      } else {
-        markBubbleBad(bubbleEl)
-      }
+      if (!url) { markBubbleBad(bubbleEl); return }
+      // redownloadTts 已把新 URL 写进 ttsPrefetch，playOne 会直接命中
+      playFrom(bubbleEl)
     } finally {
       btn.classList.remove('spinning')
     }
   }
 
+  // 从某个气泡开始，往后收集所有「她的话」，组成连读队列。
+  // 点任意一句 = 从这句开始往下读；重下载也走这条路，逻辑统一。
+  function collectFrom(bubbleEl) {
+    const out = [];
+    const all = list.querySelectorAll('.bubble.tts');
+    let started = false;
+    for (const el of all) {
+      if (el === bubbleEl) started = true;
+      if (!started) continue;
+      const t = String(el.dataset.ttsText || '').trim();
+      if (t) out.push({ text: t, bubbleEl: el });
+    }
+    return out;
+  }
+
+  // 从这句开始连读下去。先停掉当前播放，再起一个新队列。
+  function playFrom(bubbleEl) {
+    const items = collectFrom(bubbleEl);
+    if (!items.length) return;
+    stopAllTts();
+    ttsQueue = items;
+    pumpTtsQueue();
+  }
+
   function toggleBubble(text, bubbleEl) {
+    // 再点一下正在读的那句 = 停；点别的句子 = 从那句开始往下读
     if (playingEl === bubbleEl && ttsAudio && !ttsAudio.paused) {
       stopAllTts();
     } else {
-      stopAllTts();
-      prefetchTts(text);   // 手动点读也走预取（多半已缓存，只剩 2ms）
-      playOne(text, bubbleEl);
+      playFrom(bubbleEl);
     }
   }
   function enqueueTts(text, bubbleEl) {
@@ -2852,7 +3077,7 @@
     // 删除模式下不挂朗读，避免点一下既勾选又朗读
     if (role === 'assistant' && !DEL.on) {
       b.classList.add('tts');
-      b.title = '点击朗读 / 再点停止';
+      b.title = '点击从这里朗读 / 再点停止';
       b.dataset.ttsText = String(text || '');
       b.addEventListener('click', () => toggleBubble(text, b));
       // 重下这句语音：放在引用按钮右边，显示时机与引用按钮一致（悬停/长按），

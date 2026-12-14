@@ -4,6 +4,7 @@
   "password": "111",
   "ttsVoice": "zh-CN-XiaoxiaoNeural",
   "ttsRate": "+16%",
+  "ttsVolume": "+50%",
   "maxBubbles": 7,
   "maxTokens": 700,
   "temperature": 1,

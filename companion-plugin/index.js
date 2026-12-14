@@ -3663,6 +3663,15 @@ function ttsRate() {
   } catch { return '+15%' }
 }
 
+// 说话响度（SSML prosody volume，范围 -100% ~ +100%）。默认 +50%，
+// 改 web/tune.json 的 ttsVolume 即可调，不用重启（tune() 每次现读）。
+function ttsVolume() {
+  try {
+    const cfg = tune()
+    return (cfg && cfg.ttsVolume) ? String(cfg.ttsVolume) : '+50%'
+  } catch { return '+50%' }
+}
+
 // 把「会被 edge-tts 逐字读出来的颜文字符号」洗掉，只留正常文字。
 // 像 (｡･ω･｡) 里的 ω 会被读成"欧米伽"、▽≧☆♡・ 这些也会被读出来，很怪。
 // 策略：删掉含颜文字符号的括号及其尾巴，再删游离的孤立符号。
@@ -3715,8 +3724,10 @@ function scheduleTts(task) {
 async function synthTts(text, opts = {}) {
   const voice = ttsVoice()
   const rate = ttsRate()
+  const volume = ttsVolume()
   text = stripKaomoji(text)
-  const hash = createHash('sha256').update(voice + '\n' + rate + '\n' + text).digest('hex')
+  // volume 也进 hash：改了响度会自动生成新文件，旧的小声缓存不会被复用
+  const hash = createHash('sha256').update(voice + '\n' + rate + '\n' + volume + '\n' + text).digest('hex')
   const mp3 = new URL(hash + '.mp3', TTS_URL)
   // fresh=1：强制重新生成（覆盖旧文件）。用来作废“坏了却永久复用”的缓存。
   if (opts.fresh) { try { rmSync(mp3, { force: true }) } catch {} }
@@ -3733,7 +3744,7 @@ async function synthTts(text, opts = {}) {
       await new Promise((resolve, reject) => {
         execFile(
           PYTHON,
-          ['-m', 'edge_tts', '--voice', voice, '--rate', rate, '--file', fileURLToPath(txt), '--write-media', fileURLToPath(mp3)],
+          ['-m', 'edge_tts', '--voice', voice, '--rate', rate, '--volume', volume, '--file', fileURLToPath(txt), '--write-media', fileURLToPath(mp3)],
           { timeout: 30000 },
           (err) => (err ? reject(err) : resolve()),
         )

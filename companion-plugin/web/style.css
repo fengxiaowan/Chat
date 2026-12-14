@@ -1289,6 +1289,9 @@ footer {
 .checkbox { display: flex; align-items: center; gap: 6px; font-size: 13px; color: #333; }
 .checkbox input { margin: 0; }
 .bg-row { display: flex; gap: 6px; margin-bottom: 6px; }
+.vol-row { display: flex; align-items: center; gap: 6px; margin: 8px 0 6px; }
+.vol-row .bg-slider-label { min-width: auto; white-space: nowrap; }
+.vol-row input[type="range"] { flex: 1; min-width: 0; }
 .field-toggle {
   display: flex;
   align-items: center;

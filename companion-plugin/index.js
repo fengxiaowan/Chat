@@ -3672,6 +3672,17 @@ function ttsVolume() {
   } catch { return '+50%' }
 }
 
+// 响度后处理：edge-tts 的 --volume 实测到 +50% 就到顶（约 +3.5dB，感知不明显），
+// 所以生成后再用 ffmpeg 推增益 + 限幅，目标约 -12 LUFS / -1.3 dBFS。
+// 增益 dB 读 tune.json 的 ttsBoostDb（默认 8，设 0 关闭）；ffmpeg 不存在或失败就跳过。
+const FFMPEG = fileURLToPath(new URL('../tools/ffmpeg/ffmpeg.exe', import.meta.url))
+function ttsBoostDb() {
+  try {
+    const v = Number(tune().ttsBoostDb)
+    return Number.isFinite(v) ? v : 8
+  } catch { return 8 }
+}
+
 // 把「会被 edge-tts 逐字读出来的颜文字符号」洗掉，只留正常文字。
 // 像 (｡･ω･｡) 里的 ω 会被读成"欧米伽"、▽≧☆♡・ 这些也会被读出来，很怪。
 // 策略：删掉含颜文字符号的括号及其尾巴，再删游离的孤立符号。
@@ -3725,9 +3736,10 @@ async function synthTts(text, opts = {}) {
   const voice = ttsVoice()
   const rate = ttsRate()
   const volume = ttsVolume()
+  const boost = ttsBoostDb()
   text = stripKaomoji(text)
-  // volume 也进 hash：改了响度会自动生成新文件，旧的小声缓存不会被复用
-  const hash = createHash('sha256').update(voice + '\n' + rate + '\n' + volume + '\n' + text).digest('hex')
+  // volume / boost 也进 hash：改了响度会自动生成新文件，旧的小声缓存不会被复用
+  const hash = createHash('sha256').update(voice + '\n' + rate + '\n' + volume + '\nboost:' + boost + '\n' + text).digest('hex')
   const mp3 = new URL(hash + '.mp3', TTS_URL)
   // fresh=1：强制重新生成（覆盖旧文件）。用来作废“坏了却永久复用”的缓存。
   if (opts.fresh) { try { rmSync(mp3, { force: true }) } catch {} }
@@ -3753,6 +3765,27 @@ async function synthTts(text, opts = {}) {
       // 生成失败/超时：清掉可能残留的空文件，避免下次误当成已生成
       try { rmSync(mp3, { force: true }) } catch {}
       throw err
+    }
+    // 响度后处理：推增益 + 限幅（limit 0.8 ≈ -1.9dBFS，留 mp3 编码过冲余量）
+    if (boost > 0 && existsSync(FFMPEG)) {
+      const loudMp3 = new URL(hash + '.loud.mp3', TTS_URL)
+      try {
+        await new Promise((resolve, reject) => {
+          execFile(
+            FFMPEG,
+            ['-hide_banner', '-loglevel', 'error', '-y', '-i', fileURLToPath(mp3),
+              '-af', `volume=${boost >= 0 ? '+' : ''}${boost}dB,alimiter=limit=0.8:attack=5:release=50:level=false`,
+              '-c:a', 'libmp3lame', '-b:a', '48k', '-ar', '24000', '-ac', '1',
+              fileURLToPath(loudMp3)],
+            { timeout: 15000 },
+            (err) => (err ? reject(err) : resolve()),
+          )
+        })
+        renameSync(loudMp3, mp3)
+      } catch {
+        // 处理失败不致命：保留 edge-tts 原始音频
+        try { rmSync(loudMp3, { force: true }) } catch {}
+      }
     }
     // 校验产物：空文件视为失败
     try {

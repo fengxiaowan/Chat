@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>闲聊</title>
-<link rel="stylesheet" href="/liao/style.css?v=20261215compass3">
+<link rel="stylesheet" href="/liao/style.css?v=20261215vol4">
 </head>
 <body>
 <div class="companion-layout" id="companion-layout">
@@ -270,7 +270,12 @@
     <div class="field">
       <span>语音</span>
       <label class="checkbox"><input type="checkbox" id="autoplay"> ta 的消息自动朗读</label>
-      <p class="hint">点任意一条 ta 的气泡也能朗读/停止；自动朗读开启后，新消息会按顺序读出来。</p>
+      <div class="vol-row">
+        <label class="bg-slider-label" for="tts-vol">说话音量 <span id="tts-vol-val">170%</span></label>
+        <input id="tts-vol" type="range" min="0" max="250" step="5" value="170">
+        <button id="tts-vol-test" class="mini" type="button">试听</button>
+      </div>
+      <p class="hint">点任意一条 ta 的气泡也能朗读/停止；自动朗读开启后，新消息会按顺序读出来。音量滑块是前端增益，拖动即时生效。</p>
     </div>
 
     <div class="field">
@@ -363,7 +368,7 @@
 <script src="/liao/vendor/maplibre-gl.js?v=20261127fog2"></script>
 <script src="/liao/walkmap.js?v=20261130explore"></script>
 <script src="/liao/explore.js?v=20261205keymem"></script>
-<script src="/liao/app.js?v=20261215compass3"></script>
+<script src="/liao/app.js?v=20261215vol4"></script>
 <script>
   // 华为浏览器切回时可能回收页面进程；缓存页面壳，恢复后先把本地对话画出来。
   if ('serviceWorker' in navigator) {

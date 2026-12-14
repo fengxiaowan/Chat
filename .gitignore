@@ -5,6 +5,9 @@ companion-plugin/data/room/
 companion-proxy/logs/
 *.log
 
+# 大体积二进制工具（超过 GitHub 100MB 限制，仅本地使用）
+tools/ffmpeg/
+
 # Python 缓存
 __pycache__/
 *.pyc

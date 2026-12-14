@@ -5,6 +5,7 @@
   "ttsVoice": "zh-CN-XiaoxiaoNeural",
   "ttsRate": "+16%",
   "ttsVolume": "+50%",
+  "ttsBoostDb": 0,
   "maxBubbles": 7,
   "maxTokens": 700,
   "temperature": 1,

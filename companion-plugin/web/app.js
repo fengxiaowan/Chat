@@ -2670,6 +2670,16 @@
   let playEndCb = null;
   let ttsQueue = [];
   let ttsQueueActive = false;
+  // 说话音量（前端增益，1 = 100%，范围 0~2.5）。设置里滑块实时调，不用重新生成语音。
+  // 默认 170%：后端不再预先压响度（ttsBoostDb=0，音频是干净的 -16.6 LUFS），
+  // 靠前端增益把默认响度补回约 -12 LUFS，而且只在前端限幅一次，失真比后端预压小。
+  let ttsVol = (() => {
+    const v = Number(read('companion.ttsVol2', 1.7));
+    return Number.isFinite(v) ? Math.min(2.5, Math.max(0, v)) : 1.7;
+  })();
+  let ttsCtx = null;
+  let ttsGain = null;
+  let ttsSrcNode = null;
   // 默认开启自动连读：换域名/换设备后 localStorage 是空的，新打开就该直接读。
   // 用户手动关掉会写入 false，之后按他自己的选择来。
   let autoPlay = read('companion.autoplay', true);
@@ -2734,6 +2744,54 @@
     drainTtsPrefetch();
   }
 
+  // 把单例 audio 接进 Web Audio：<audio>.volume 最大只能 1，想放大到 1 以上
+  // 只能走 GainNode；后面串一个软限幅器（WaveShaper），只压超过 T 的峰值、其余线性放大，
+  // 这样 100% 时完全不变，>100% 的响度能真实提上去。
+  // 之前用 DynamicsCompressor(threshold -3) 是整体增益衰减，100% 以上增益全被吃掉，等于没放大。
+  function attachTtsGraph(a) {
+    if (ttsSrcNode || ttsGain) return;
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      ttsCtx = new AC();
+      ttsSrcNode = ttsCtx.createMediaElementSource(a);
+      ttsGain = ttsCtx.createGain();
+      ttsGain.gain.value = ttsVol;
+      const shaper = ttsCtx.createWaveShaper();
+      // T=0.88：以下线性（现有音频峰值约 0.83，100% 完全不变）；以上平滑压到 U=0.92，
+      // 留出 2x 过采样滤波器约 5% 的过冲余量，峰值不会超过 0dBFS。
+      const n = 4096, T = 0.88, U = 0.92;
+      const curve = new Float32Array(n);
+      for (let i = 0; i < n; i++) {
+        const x = (i / (n - 1)) * 2 - 1;
+        const ax = Math.abs(x);
+        const y = ax <= T ? ax : T + (U - T) * Math.tanh((ax - T) / (U - T));
+        curve[i] = x < 0 ? -y : y;
+      }
+      shaper.curve = curve;
+      shaper.oversample = '4x';
+      ttsSrcNode.connect(ttsGain);
+      ttsGain.connect(shaper);
+      shaper.connect(ttsCtx.destination);
+    } catch {
+      ttsCtx = null; ttsGain = null; ttsSrcNode = null;
+    }
+  }
+  function applyTtsVol(v) {
+    v = Number(v);
+    if (!Number.isFinite(v)) v = 1;
+    ttsVol = Math.min(2.5, Math.max(0, v));
+    write('companion.ttsVol2', ttsVol);
+    if (ttsGain) {
+      try { ttsGain.gain.value = ttsVol; } catch {}
+    } else if (ttsAudio) {
+      // Web Audio 不可用时退回 <audio>.volume（只能降，不能放大）
+      try { ttsAudio.volume = Math.min(1, ttsVol); } catch {}
+    }
+  }
+  function resumeTtsCtx() {
+    try { if (ttsCtx && ttsCtx.state === 'suspended') ttsCtx.resume().catch(() => {}); } catch {}
+  }
   // 单例 audio：解锁一次，之后换 src 复用（新 Audio 每次都会被拦）
   function getAudio() {
     if (!ttsAudio) {
@@ -2748,6 +2806,7 @@
         if (txt) forceFreshThen(txt, ttsAudio, el);
         else finishPlay();
       });
+      attachTtsGraph(ttsAudio);
     }
     return ttsAudio;
   }
@@ -2763,6 +2822,7 @@
   function unlockAudio() {
     try {
       const a = getAudio();
+      resumeTtsCtx();
       if (!a.paused) return;
       a.muted = true;
       a.src = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
@@ -2798,6 +2858,7 @@
     playEndCb = onEnd || null;
     avatarState('speaking');
     a.muted = false;
+    resumeTtsCtx();
     const key = String(text || '').trim();
     const ready = ttsPrefetch.get(key);
     if (typeof ready === 'string') {
@@ -5422,6 +5483,25 @@
       write('companion.autoplay', autoPlay);
       if (autoPlay) unlockAudio();
       else stopAllTts();
+    });
+  }
+
+  // 说话音量滑块：纯前端增益（Web Audio），拖动即时生效，不用重新生成语音
+  const volEl = $('tts-vol');
+  const volVal = $('tts-vol-val');
+  if (volEl) {
+    volEl.value = String(Math.round(ttsVol * 100));
+    if (volVal) volVal.textContent = volEl.value + '%';
+    volEl.addEventListener('input', () => {
+      applyTtsVol(Number(volEl.value) / 100);
+      if (volVal) volVal.textContent = volEl.value + '%';
+    });
+  }
+  const volTest = $('tts-vol-test');
+  if (volTest) {
+    volTest.addEventListener('click', () => {
+      resumeTtsCtx();
+      playOne('这样呢，听得清楚吗？', null, null);
     });
   }
 

@@ -15,6 +15,8 @@
   "bubbleSoft": 30,
   "bubbleHard": 60,
   "windowUserTurns": 5,
+  "cacheAnchorTurns": 4,
+  "debugPrompt": true,
   "reelUserTurns": 8,
   "reelChar": 15,
   "bodySync": false,

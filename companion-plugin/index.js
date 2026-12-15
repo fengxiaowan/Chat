@@ -8,6 +8,7 @@ import {
   rmSync,
   statSync,
   writeFileSync,
+  appendFileSync,
 } from 'node:fs'
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -50,6 +51,9 @@ const SHELF_DIR = fileURLToPath(new URL('./shelf/', DATA_URL))
 const SHELF_STATE_URL = new URL('shelf-state.json', DATA_URL)
 // 「主对话」指针：钉住用户真正的那段聊天。测试/工具永远不许把 current 从它挪走。
 const PRIMARY_URL = new URL('primary-thread.json', DATA_URL)
+// 缓存锚点窗口：记当前线程「锚点轮」的 ts。步长内固定不动，transcript 只追加不改头，
+// 前缀才能稳定命中缓存；跨步长才重建一次。
+const CACHE_ANCHOR_URL = new URL('cache-anchor.json', DATA_URL)
 const EPISODES_URL = new URL('episodes.json', MEMORY_URL)
 const STATE_URL = new URL('state.json', MEMORY_URL)
 const FACTS_URL = new URL('facts.json', MEMORY_URL)
@@ -106,6 +110,10 @@ const DEFAULT_TUNE = {
   bubbleHard: 38,
   // 分层上下文：近景看最近多少「轮」（对方一句话=一轮，含她随后的回应）
   windowUserTurns: 15,
+  // 缓存友好锚点窗口：>0 时每这么多轮才挪一次窗口起点，中间几轮 transcript 只往后追加
+  // （前缀命中缓存）；0 = 关掉，退回上面的「最近 N 轮滑动窗口」。
+  // 窗口范围 [windowUserTurns, windowUserTurns + cacheAnchorTurns - 1]。
+  cacheAnchorTurns: 4,
   // 更早的「对方说的话」速览：列多少轮、每条截多少字
   reelUserTurns: 40,
   reelChar: 32,
@@ -1509,20 +1517,9 @@ function buildSystem(notes, recallText, backText, factsText, history, opts = {})
   }
   // 探索：她可以主动提出想去看看某个东西，但要等对方点头才出发。
   // 用固定标记，前端才能把它变成一张可点的卡片，而不是一句普通的话。
-  out += `\n\n【关于「出门探索」】
-你有一个可以自己出门走走的功能：带着一个疑问，去翻自己的记忆、看旧的聊天、上网查资料，走一小段再回来讲给对方听。
-当某件事真的勾起了你的好奇，你可以单独用一行、原样这样写（这一行必须独立成行，从「探索：」开始）：
-探索：想弄明白的那个具体问题
-（冒号后面只写一个问题，一句话讲清，别写"了解一下某某"这种空话。一行就够，别写第二行。）
-写下这行只是「提议」，对方点了确认你才真的出门。不要每轮都提，没有真的想看的就正常聊天。
-对方如果自己说"你去看看吧"，你也可以写这一行。`
+  out += EXPLORE_PROMPT_BLOCK
   // 打不开的网页：让对方帮你打开、把正文贴进来。用固定标记，前端会变成一张可操作的卡。
-  out += `\n\n【有的网页你自己打不开，可以请对方帮你打开】
-你不是万能的，很多网站会把你挡在外面（要登录、反爬、付费墙、只剩壳子）。真遇到这种情况，
-与其干瞪眼或者凭记忆瞎猜，不如请对方帮你打开、把他看到的正文贴给你。单独用一行、原样这样写：
-请贴：网址 | 一句话说明
-（网址必须完整、http 开头，放第一个竖线「|」前面；后面说清你为什么想看它。这一行必须独立成行，从「请贴」开始。）
-对方会给你一张卡：他点开网址、把正文贴回来，你就能真正读到它。能自己 fetch 到的就别请人贴，别偷懒。`
+  out += ASK_PASTE_BLOCK
   // 让她记得自己出门看过啥：把最近的探索记录带进聊天，这样聊到相关话题时能接着上次说，
   // 不用每次从零摸起，也不会重复讲同一件事。
   try {
@@ -1530,6 +1527,78 @@ function buildSystem(notes, recallText, backText, factsText, history, opts = {})
     if (trips) out += '\n\n' + trips
   } catch {}
   return out
+}
+
+// 两段固定文案，既是 buildSystem 的一部分，也是主聊天「静态系统提示词」的尾巴。
+const EXPLORE_PROMPT_BLOCK = `\n\n【关于「出门探索」】
+你有一个可以自己出门走走的功能：带着一个疑问，去翻自己的记忆、看旧的聊天、上网查资料，走一小段再回来讲给对方听。
+当某件事真的勾起了你的好奇，你可以单独用一行、原样这样写（这一行必须独立成行，从「探索：」开始）：
+探索：想弄明白的那个具体问题
+（冒号后面只写一个问题，一句话讲清，别写"了解一下某某"这种空话。一行就够，别写第二行。）
+写下这行只是「提议」，对方点了确认你才真的出门。不要每轮都提，没有真的想看的就正常聊天。
+对方如果自己说"你去看看吧"，你也可以写这一行。`
+const ASK_PASTE_BLOCK = `\n\n【有的网页你自己打不开，可以请对方帮你打开】
+你不是万能的，很多网站会把你挡在外面（要登录、反爬、付费墙、只剩壳子）。真遇到这种情况，
+与其干瞪眼或者凭记忆瞎猜，不如请对方帮你打开、把他看到的正文贴给你。单独用一行、原样这样写：
+请贴：网址 | 一句话说明
+（网址必须完整、http 开头，放第一个竖线「|」前面；后面说清你为什么想看它。这一行必须独立成行，从「请贴」开始。）
+对方会给你一张卡：他点开网址、把正文贴回来，你就能真正读到它。能自己 fetch 到的就别请人贴，别偷懒。`
+
+// ---------- 缓存友好布局：静态在前、锚点追加、动态收尾 ----------
+// 缓存按「前缀」匹配计费：只有从第一个 token 起完全一致的那一段才算命中。
+// 主聊天拆成三块，让每轮只有「新增的一轮 + 动态尾巴」未命中：
+//   system    = prompt.md + 记忆（很少变）+ 固定的探索/请贴说明
+//   user 开头 = transcript（锚点窗口，桶内只往后追加，旧行一字不改）
+//   user 结尾 = 每轮都变的动态块（时间、时间认知、状态、回忆、速览、文档、引用、重生成……）
+// 注意：别把任何每轮会变的东西放回 system 或 transcript 开头，否则后面整段都跟着失效。
+export function buildStaticSystem(notes, extra = '') {
+  const base = promptText().replace('{memory}', memoryBlock(notes))
+  // extra：不常变的块（常驻事实、便签）。放 system 末尾，改了只断它后面的部分。
+  return base + EXPLORE_PROMPT_BLOCK + ASK_PASTE_BLOCK + (extra ? '\n\n' + extra : '')
+}
+
+export function buildChatTail(o = {}) {
+  const parts = []
+  parts.push(`现在是 ${formatNow()}（北京时间）。这是系统提供的准确时间，可信。\n时间只是背景信息，不要根据时间（尤其深夜/凌晨）主动去问对方困不困、要不要睡、怎么还不睡。除非对方自己先提困或睡，你才顺着说。`)
+  // 时间认知：以「醒」为一天的开始，而不是日历午夜
+  try {
+    const tb = timeBlock(o.history)
+    if (tb) parts.push(tb)
+  } catch {}
+  // 状态层：常驻注入，不依赖检索命中。这是「别把做过的事当成还没做」的关键。
+  try {
+    const sb = stateBlock(loadState())
+    if (sb) parts.push(sb + '\n以上是你本来就知道的事，不用特意提起，更不要跟对方核对进度；只是别把它们说错。')
+  } catch {}
+  if (o.factsStr) parts.push(o.factsStr)
+  if (o.recallStr) parts.push('【下面是之前聊到、可能相关的旧事，自然就带一句，别生硬提】\n' + o.recallStr)
+  if (o.backStr) parts.push(o.backStr)
+  // 更早的「对方说的话」速览：让「刚聊过什么」始终隐约在，专治捡话头/非关键词的回头问。
+  if (o.reelText) {
+    parts.push('【再往前几天，对方跟你聊过这些（只是你自己心里有个数，对方不提就别主动提；对方说到相关的，你能顺着接上就行）】\n' + o.reelText)
+  }
+  // 对方甩过来的文档：只给她「摘要 + 相关的一小段」，全文不在历史里。
+  if (o.docText) parts.push(o.docText)
+  if (o.shelfMemory) parts.push(o.shelfMemory)
+  // 让她记得自己出门看过啥
+  try {
+    const trips = exploreTripsBrief(6)
+    if (trips) parts.push(trips)
+  } catch {}
+  if (o.screenBlock) parts.push(String(o.screenBlock).trim())
+  if (o.digestText) {
+    parts.push('【你翻到的一段相关旧事（仅供你自己参考；和对方问的对得上就用，拿不准或对不上就照实说记不清，别硬套）】\n' + o.digestText)
+  }
+  parts.push(o.gameText || '【关于棋局】如果对方提到下棋、复盘或这局怎么下的，你现在手上没有具体棋局面，直接说记不清或不知道，绝不许自己编造棋盘或结果。')
+  if (o.memoText) parts.push(o.memoText)
+  if (o.quoteContextText) {
+    parts.push('【对方引用了一句你们之前说过的话】\n' + o.quoteContextText + '\n\n请结合这段话接话，不用再翻更多，找到答案就停。')
+  }
+  if (o.rejectedHintText) parts.push(o.rejectedHintText)
+  if (o.directive) parts.push(o.directive)
+  if (o.drawingNote) parts.push(o.drawingNote)
+  parts.push('请用你自己的身份接着回。你说话时，「我」就是你，「你」就是对方，别把这两个字说反。')
+  return parts.join('\n\n')
 }
 
 function pad(n) { return String(n).padStart(2, '0') }
@@ -1613,10 +1682,10 @@ function formatTs(ts) {
   return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
-function buildTranscript(history) {
+export function buildTranscript(history) {
+  // 只放聊天记录本身，不放时间、不放结尾指令：这两样每轮都会变，
+  // 放在这里会把整段 transcript 的前缀打断，缓存就吃不到（它们挪到 buildChatTail 末尾）。
   const lines = []
-  lines.push(`现在是 ${formatNow()}（北京时间）。`)
-  lines.push('')
   lines.push('以下是你们之前的聊天记录。注意：每条前面「我」代表你自己，「对方」代表和你聊天的人：')
   for (const m of history) {
     const role = m.role === 'user' ? '对方' : '我'
@@ -1624,8 +1693,6 @@ function buildTranscript(history) {
     if (ts) lines.push(`[${ts}] ${role}：${m.content}`)
     else lines.push(`${role}：${m.content}`)
   }
-  lines.push('')
-  lines.push('请用你自己的身份接着回。你说话时，「我」就是你，「你」就是对方，别把这两个字说反。')
   return lines.join('\n')
 }
 
@@ -1745,6 +1812,20 @@ function recentDocRefs(msgs) {
 
 // 组装本轮给模型的历史：近景（最近 N 轮原文，含对方那句 + 她随后的回应）+ 更早的「对方速览」。
 // 以服务端存档为准（前端只发最近几十条，不够构成 N 轮）。
+// 锚点窗口的起点（轮索引）。cacheAnchorTurns > 0 时按步长对齐：
+// 每 step 轮才把起点往后挪 step 轮，中间那几轮起点不动 → transcript 只往后追加、
+// 前缀不变 → 缓存命中；挪起点的那一轮整体重建（全 miss，摊到每 step 轮只有一次）。
+// 最小窗口 = windowUserTurns，最大 = windowUserTurns + step - 1，所以不会出现「只剩 1 轮」的薄上下文。
+// 返回 -1 表示没开锚点（退回旧的「最近 N 轮滑动窗口」）。
+export function anchorWindowStart(turnCount, cfg) {
+  const step = clampNum(cfg && cfg.cacheAnchorTurns, 0, 60, 0)
+  if (step <= 0) return -1
+  const minWin = clampNum(cfg && cfg.windowUserTurns, 1, 60, 5)
+  const t = Math.max(0, Number(turnCount) || 0)
+  if (t <= minWin) return 0
+  return Math.floor((t - minWin) / step) * step
+}
+
 export function buildChatContext(clientMsgs, cfg) {
   const winTurns = clampNum(cfg && cfg.windowUserTurns, 5, 60, 15)
   const reelTurns = clampNum(cfg && cfg.reelUserTurns, 0, 150, 40)
@@ -1752,9 +1833,10 @@ export function buildChatContext(clientMsgs, cfg) {
 
   // 1) 从存档取最近一段（够覆盖近景 + 速览），过滤墓碑
   let stored = []
+  let curId = ''
   try {
     const pointer = readJsonUrl(CURRENT_URL, null)
-    const curId = pointer && safeId(pointer.threadId)
+    curId = pointer && safeId(pointer.threadId)
     if (curId) {
       const meta = THREAD_STORE.readThreadMeta(THREADS_DIR, curId)
       if (meta && Array.isArray(meta.dropped) && meta.dropped.length) {
@@ -1780,15 +1862,36 @@ export function buildChatContext(clientMsgs, cfg) {
   }
   if (!stored.length) return { history: [], reel: '', olderPool: [] }
 
-  // 3) 按轮分组，取最近 winTurns 轮做近景原文
+  // 3) 按轮分组，取近景原文：默认锚点窗口（缓存友好），关掉则退回最近 winTurns 轮滑动
   const turns = buildTurns(stored)
-  const win = turns.slice(-winTurns)
+  const step = clampNum(cfg && cfg.cacheAnchorTurns, 0, 60, 0)
+  let winStart = Math.max(0, turns.length - winTurns)
+  if (step > 0 && turns.length) {
+    // 锚点按「ts」记住（不按 800 条截断窗口里的下标算：截断边界会滑动，下标会抖）。
+    const minWin = Math.min(winTurns, turns.length)
+    const maxWin = minWin + step - 1
+    let anchors = readJsonUrl(CACHE_ANCHOR_URL, null)
+    if (!anchors || typeof anchors !== 'object') anchors = {}
+    const key = curId || '_default'
+    const anchorTs = anchors[key]
+    let idx = anchorTs != null
+      ? turns.findIndex((t) => t.user && String(t.user.ts) === String(anchorTs))
+      : -1
+    if (idx < 0 || turns.length - idx > maxWin) {
+      // 找不到锚点（换了线程/被删）或窗口已经长到上限：重建，锚点落在最近 minWin 轮的第一轮
+      idx = Math.max(0, turns.length - minWin)
+      anchors[key] = turns[idx].user && turns[idx].user.ts
+      try { writeJsonUrl(CACHE_ANCHOR_URL, anchors) } catch {}
+    }
+    winStart = Math.min(idx, Math.max(0, turns.length - 1))
+  }
+  const win = turns.slice(winStart)
   let history = win.flatMap((t) => [t.user, ...t.assistants].filter(Boolean))
   const MAXW = 400 // 防御：极个别一轮几十个气泡，别让 transcript 爆掉
   if (history.length > MAXW) history = history.slice(-MAXW)
 
   // 4) 更早的轮，只列「对方说的话」，做廉价速览（接话头用）
-  const olderTurns = turns.slice(0, Math.max(0, turns.length - winTurns))
+  const olderTurns = turns.slice(0, winStart)
   const reelArr = olderTurns.slice(-reelTurns)
   const reel = reelArr
     .filter((t) => t.user)
@@ -2086,10 +2189,11 @@ function writeFacts(facts) {
   writeJsonUrl(FACTS_URL, facts)
 }
 
-// 敏感词条：仅当用户消息里出现该词条的 key 时才展开，平时不注入
-export function factsBlockForMessage(msg) {
+// 拆成两块：normal 是每轮都一样的常驻事实（可以放进静态系统前缀吃缓存），
+// sensitive 只跟当前这句话有关（放动态尾巴）。
+export function factsPartsForMessage(msg) {
   const facts = loadFacts()
-  if (!facts.length) return ''
+  if (!facts.length) return { normal: '', sensitive: '' }
   const text = String(msg || '')
   const qGrams = bigrams(text)
   // 中文单字也常是关键（「猫」「咪」），二元词抓不到。用「字频」做稀有度判定：
@@ -2132,12 +2236,18 @@ export function factsBlockForMessage(msg) {
     `· ${f.key}：${(f.facts || []).join('；')}`
   ).join('\n')
   // 普通词条常驻少量，敏感词条只在被提及时才注入
-  const parts = []
+  const partsN = []
+  const partsS = []
   // pin 的词条永远排最前、必注入（如「我的形象」这种自我认知，绝不能被挤出）
   normal.sort((a, b) => (b.pin ? 1 : 0) - (a.pin ? 1 : 0))
-  if (normal.length) parts.push('【你一直记得的对方的事实】\n' + pick(normal, 20))
-  if (sensitive.length) parts.push('【对方主动提到了这些，你才接着聊，平时别主动提】\n' + pick(sensitive, 8))
-  return parts.join('\n\n')
+  if (normal.length) partsN.push('【你一直记得的对方的事实】\n' + pick(normal, 20))
+  if (sensitive.length) partsS.push('【对方主动提到了这些，你才接着聊，平时别主动提】\n' + pick(sensitive, 8))
+  return { normal: partsN.join('\n\n'), sensitive: partsS.join('\n\n') }
+}
+
+export function factsBlockForMessage(msg) {
+  const p = factsPartsForMessage(msg)
+  return [p.normal, p.sensitive].filter(Boolean).join('\n\n')
 }
 
 // 词条编辑/删除（设置面板用）
@@ -4747,8 +4857,11 @@ async function chat(ctx, req, res) {
       })()
     }
   }
-  // 旧的关键词注入 + 新的 L0 词条层（含敏感词条按需展开）
-  const factsStr = factsBlock() + '\n\n' + (lastUser ? factsBlockForMessage(lastUser.content) : '')
+  // 旧的关键词注入 + 新的 L0 词条层：常驻事实（几乎不变）放进静态 system 吃缓存；
+  // 关键词 + 敏感词条（跟当前这句话有关）留在动态尾巴。
+  const factsParts = lastUser ? factsPartsForMessage(lastUser.content) : { normal: '', sensitive: '' }
+  const factsStaticStr = factsParts.normal
+  const factsStr = [factsBlock(), factsParts.sensitive].filter(Boolean).join('\n\n')
 
   // 微信式引用：在历史里定位被引用的句子，取该句附近少量上下文，供她自行判断需要多少
   let quoteContextText = ''
@@ -4875,9 +4988,43 @@ async function chat(ctx, req, res) {
     for (;;) {
       attempt += 1
       try {
-        let transcriptText = buildTranscript(history)
-        if (drawingImage) transcriptText += '\n\n【注意】对方把画板上的涂鸦发给你看了，图在这条消息的附件里。这是一张随手画的简笔画，可能很粗糙。聊到画的内容时：\n· 先照图里真实看到的说（有几条线、几个形状、大概在什么位置）。\n· 然后用「看起来像……」的方式猜，允许说「像花」「像猫」但别下死结论。\n· 看不清或完全没认出来，就直说「我有点看不清」，绝不许编造图里根本没有的东西。'
-        const userContent = [{ type: 'text', text: transcriptText }]
+        // 缓存友好拼装：system 只放静态内容；user 消息 = transcript（锚点追加）+ 动态尾巴。
+        // 重试（同一个 for 循环里的第二次 attempt）内容完全一致，正好能吃到上一次的缓存。
+        const transcriptText = buildTranscript(history)
+        const drawingNote = drawingImage
+          ? '【注意】对方把画板上的涂鸦发给你看了，图在这条消息的附件里。这是一张随手画的简笔画，可能很粗糙。聊到画的内容时：\n· 先照图里真实看到的说（有几条线、几个形状、大概在什么位置）。\n· 然后用「看起来像……」的方式猜，允许说「像花」「像猫」但别下死结论。\n· 看不清或完全没认出来，就直说「我有点看不清」，绝不许编造图里根本没有的东西。'
+          : ''
+        const memoText = memoBlock(memo)
+        const sysText = buildStaticSystem(memory, [factsStaticStr, memoText].filter(Boolean).join('\n\n'))
+        const tailText = buildChatTail({
+          history, recallStr, backStr, factsStr, reelText, docText, shelfMemory,
+          screenBlock, digestText,
+          gameText: gameBlock(game),
+          memoText: '',
+          quoteContextText,
+          rejectedHintText: rejectedHint(rejected).trim(),
+          directive: cleaner ? buildDirectiveFragment().trim() : '',
+          drawingNote,
+        })
+        const promptTextAll = transcriptText + '\n\n' + tailText
+        if (process.env.PROMPT_STATS) {
+          console.log(`[chat] prompt chars system=${sysText.length} transcript=${transcriptText.length} tail=${tailText.length}`)
+        }
+        if (cfg.debugPrompt) {
+          try {
+            const hh = (s) => createHash('sha1').update(String(s)).digest('hex').slice(0, 10)
+            appendFileSync(new URL('./data/_prompt_debug.log', import.meta.url), JSON.stringify({
+              t: new Date().toISOString(), model,
+              sys: sysText.length, tr: transcriptText.length, tail: tailText.length,
+              memo: memoText.length, factsStatic: factsStaticStr.length, factsDyn: factsStr.length,
+              recall: recallStr.length, back: backStr.length,
+              reel: (reelText || '').length, doc: (docText || '').length, shelf: (shelfMemory || '').length,
+              quote: quoteContextText.length, history: history.length,
+              trHash: hh(transcriptText), tailHash: hh(tailText),
+            }) + '\n')
+          } catch {}
+        }
+        const userContent = [{ type: 'text', text: promptTextAll }]
         for (const u of validImages) userContent.push({ type: 'image_url', image_url: { url: u } })
         if (screenShotUrl) userContent.push({ type: 'image_url', image_url: { url: screenShotUrl } })
         if (drawingImage) userContent.push({ type: 'image_url', image_url: { url: drawingImage } })
@@ -4892,14 +5039,7 @@ async function chat(ctx, req, res) {
         const options = {
           provider,
           model,
-          system: buildSystem(memory, recallStr, backStr, factsStr, history, { reelText, docText, shelfMemory })
-            + screenBlock
-            + (digestText ? '\n\n【你翻到的一段相关旧事（仅供你自己参考；和对方问的对得上就用，拿不准或对不上就照实说记不清，别硬套）】\n' + digestText : '')
-            + (gameBlock(game) ? '\n\n' + gameBlock(game) : '\n\n【关于棋局】如果对方提到下棋、复盘或这局怎么下的，你现在手上没有具体棋局面，直接说记不清或不知道，绝不许自己编造棋盘或结果。')
-            + (memoBlock(memo) ? '\n\n' + memoBlock(memo) : '')
-            + (quoteContextText ? '\n\n【对方引用了一句你们之前说过的话】\n' + quoteContextText + '\n\n请结合这段话接话，不用再翻更多，找到答案就停。' : '')
-            + rejectedHint(rejected)
-            + (cleaner ? buildDirectiveFragment() : ''),
+          system: sysText,
           messages: [{ role: 'user', content: userContent }],
           temperature: cfg.temperature,
           maxTokens: cfg.maxTokens,

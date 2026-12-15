@@ -5,6 +5,7 @@
 import http from 'node:http'
 import https from 'node:https'
 import { execSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { readFileSync, existsSync, appendFileSync, statSync, openSync, readSync, closeSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { gzipSync, brotliCompressSync } from 'node:zlib'
@@ -59,6 +60,9 @@ function isQuotaError(status, text) {
 
 // ---------- 模拟 llm.stream ----------
 
+let lastProTr = ''
+let lastProSys = ''
+
 async function* relayStream(options) {
   const body = {
     model: mapModel(options && options.model),
@@ -103,10 +107,48 @@ async function* relayStream(options) {
 
   let sawText = false
   let finishReason = null
+  // 缓存排查用：记录请求前缀的指纹 + 中转返回的 usage（命中/未命中 token 与积分）。
+  // user 文本 = transcript + '\n\n' + 动态尾巴，按「\n\n现在是 」切开，只对 transcript 取指纹；
+  // 再和上一轮 pro 请求的 transcript 比公共前缀，看「前缀到底变没变、断在哪」。
+  let sysHash = ''
+  let usrHash = ''
+  let usrLen = 0
+  let trHash = ''
+  let trLen = 0
+  let cacheNote = ''
+  try {
+    const sys = body.messages.find((m) => m && m.role === 'system')
+    const usr = body.messages.find((m) => m && m.role === 'user')
+    const h = (s) => createHash('sha1').update(String(s)).digest('hex').slice(0, 10)
+    if (sys) sysHash = h(sys.content)
+    if (usr) {
+      const txt = Array.isArray(usr.content)
+        ? (usr.content.find((c) => c && c.type === 'text') || {}).text || ''
+        : String(usr.content || '')
+      usrLen = txt.length
+      usrHash = h(txt.slice(0, 4000))
+      const cut = txt.lastIndexOf('\n\n现在是 ')
+      const tr = cut > 0 ? txt.slice(0, cut) : txt
+      trLen = tr.length
+      trHash = h(tr)
+      if (/pro/i.test(String(body.model)) && trLen > 200) {
+        if (lastProTr && lastProSys === sysHash) {
+          const a = lastProTr, b = tr
+          let c = 0
+          const n = Math.min(a.length, b.length)
+          while (c < n && a.charCodeAt(c) === b.charCodeAt(c)) c++
+          cacheNote = ` common=${c} prevTrLen=${a.length} diffNew=${JSON.stringify(b.slice(c, c + 50))} diffPrev=${JSON.stringify(a.slice(c, c + 50))}`
+        }
+        lastProTr = tr
+        lastProSys = sysHash
+      }
+    }
+  } catch {}
 
   const reader = res.body.getReader()
   const decoder = new TextDecoder()
   let buf = ''
+  let loggedUsage = false
   while (true) {
     const { done, value } = await reader.read()
     if (done) break
@@ -126,6 +168,11 @@ async function* relayStream(options) {
       }
       let json
       try { json = JSON.parse(data) } catch { continue }
+      if (json.usage && !loggedUsage) {
+        loggedUsage = true
+        const u = json.usage || {}
+        logLine('usage', `model=${body.model} prompt=${u.prompt_tokens} hit=${u.prompt_cache_hit_tokens || 0} miss=${u.prompt_cache_miss_tokens || 0} credit=${u.credit} sys=${sysHash} tr=${trHash} trLen=${trLen} usrLen=${usrLen}${cacheNote}`)
+      }
       const choice = json.choices && json.choices[0]
       const delta = choice && choice.delta
       if (choice && choice.finish_reason) finishReason = choice.finish_reason

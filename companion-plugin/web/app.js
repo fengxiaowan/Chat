@@ -1227,12 +1227,14 @@
       send: $('send'),
       input,
       pic: $('attach'),
+      voice: $('voice'),
       toggle: $('del-toggle'),
     }
   }
 
   function enterDeleteMode() {
     if (!S.history.length) { setStatus('还没有消息可以删', false); return }
+    if (toggled) stopTap()   // 正在语音输入就先收尾，别让 Ctrl+Win 一直按着
     DEL.on = true
     DEL.picked.clear()
     renderAll()
@@ -1243,6 +1245,7 @@
     if (e.send) e.send.hidden = true
     if (e.input) e.input.hidden = true
     if (e.pic) e.pic.hidden = true
+    if (e.voice) e.voice.hidden = true
     updateDelCount()
     setStatus('勾选要删的消息，再点「确定删除」', false)
   }
@@ -1258,6 +1261,7 @@
     if (e.send) e.send.hidden = false
     if (e.input) { e.input.hidden = false; e.input.focus() }
     if (e.pic) e.pic.hidden = false
+    if (e.voice) e.voice.hidden = false
     setStatus('', false)
   }
 
@@ -4886,6 +4890,7 @@
   }
 
   input.addEventListener('pointerdown', (e) => {
+    if (DEL.on) return;
     if (suppressHoldOnce) { suppressHoldOnce = false; return; }
     if (e.pointerType !== 'mouse' || e.button !== 0) return;
     if (holdTimer || holdActive || toggled) return;
@@ -4974,6 +4979,7 @@
     }
 
     if (onVoiceBtn) return;
+    if (DEL.on) return;   // 删除模式里输入框/语音按钮都藏起来了，别再靠点背景触发语音
     if (!isBackdrop(e.target)) return;
     if (!inBottomRightQuad(e)) return;
     // 拦住默认行为，否则焦点会被 body 抢走，识别结果又掉进剪贴板

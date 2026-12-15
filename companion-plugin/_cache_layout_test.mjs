@@ -40,18 +40,21 @@ check('transcript: 不含时间行和结尾指令', !buildTranscript(mkTurns(2).
   !buildTranscript(mkTurns(2).flat()).includes('请用你自己的身份接着回'))
 
 // --- 3) 静态 system 与动态尾巴分离 ---
-const sys = buildStaticSystem({ about_you: ['测试记忆'], between_us: [] })
+const sys = buildStaticSystem({ about_you: ['测试记忆'], between_us: [] }, '常驻事实块')
 check('system: 含记忆、探索/请贴说明', sys.includes('测试记忆') && sys.includes('出门探索') && sys.includes('请贴'))
-check('system: 不含时间/状态/棋局/结尾指令', !sys.includes('现在是 ') && !sys.includes('【时间怎么算】') &&
-  !sys.includes('【关于棋局】') && !sys.includes('请用你自己的身份接着回'))
+check('system: 含固定规则块（时间规则/棋局兜底/结尾指令）', sys.includes('【时间怎么算】') &&
+  sys.includes('【关于棋局】') && sys.includes('请用你自己的身份接着回'))
+check('system: 不含每轮都变的时间戳', !sys.includes('现在是 '))
+check('system: notes 排在最后（facts 之后）', sys.lastIndexOf('测试记忆') > sys.lastIndexOf('常驻事实块') &&
+  sys.lastIndexOf('测试记忆') > sys.lastIndexOf('出门探索'))
 const tail = buildChatTail({
   history: mkTurns(2).flat(), recallStr: '', backStr: '', factsStr: '',
   reelText: '· 旧事', docText: '', shelfMemory: '',
   gameText: '', memoText: '', quoteContextText: '',
   rejectedHintText: '', directive: '', drawingNote: '',
 })
-check('tail: 含时间、速览、棋局兜底、结尾指令', tail.includes('现在是 ') && tail.includes('· 旧事') &&
-  tail.includes('【关于棋局】') && tail.includes('请用你自己的身份接着回'))
+check('tail: 含时间、速览，不含固定规则块', tail.includes('现在是 ') && tail.includes('· 旧事') &&
+  !tail.includes('【关于棋局】') && !tail.includes('请用你自己的身份接着回'))
 
 // --- 4) 真实线程：模拟连续两轮，量公共前缀（先备份/还原锚点文件，避免影响真实会话） ---
 import { readFileSync, writeFileSync, existsSync, rmSync } from 'node:fs'

@@ -113,7 +113,7 @@ const DEFAULT_TUNE = {
   // 缓存友好锚点窗口：>0 时每这么多轮才挪一次窗口起点，中间几轮 transcript 只往后追加
   // （前缀命中缓存）；0 = 关掉，退回上面的「最近 N 轮滑动窗口」。
   // 窗口范围 [windowUserTurns, windowUserTurns + cacheAnchorTurns - 1]。
-  cacheAnchorTurns: 4,
+  cacheAnchorTurns: 8,
   // 更早的「对方说的话」速览：列多少轮、每条截多少字
   reelUserTurns: 40,
   reelChar: 32,
@@ -1551,10 +1551,21 @@ const ASK_PASTE_BLOCK = `\n\n【有的网页你自己打不开，可以请对方
 //   user 开头 = transcript（锚点窗口，桶内只往后追加，旧行一字不改）
 //   user 结尾 = 每轮都变的动态块（时间、时间认知、状态、回忆、速览、文档、引用、重生成……）
 // 注意：别把任何每轮会变的东西放回 system 或 transcript 开头，否则后面整段都跟着失效。
+// 固定规则块：以前混在每轮的动态尾巴里，每轮都 miss；挪进静态前缀白吃缓存。
+const TIME_RULES_BLOCK = `【时间怎么算】
+· 判断「今天/昨天」时，以「对方睡醒」为界，不是日历午夜。
+· 如果对方没明确说过睡醒，就别硬分「昨天/今天」，用「几小时前」「刚才」这种相对说法更稳。
+· 对方睡没睡，只以对方自己说的话为准，不要根据现在几点去猜。`
+const GAME_FALLBACK_BLOCK = '【关于棋局】如果对方提到下棋、复盘或这局怎么下的，你现在手上没有具体棋局面，直接说记不清或不知道，绝不许自己编造棋盘或结果。'
+const END_INSTRUCTION = '请用你自己的身份接着回。你说话时，「我」就是你，「你」就是对方，别把这两个字说反。'
+
 export function buildStaticSystem(notes, extra = '') {
-  const base = promptText().replace('{memory}', memoryBlock(notes))
-  // extra：不常变的块（常驻事实、便签）。放 system 末尾，改了只断它后面的部分。
-  return base + EXPLORE_PROMPT_BLOCK + ASK_PASTE_BLOCK + (extra ? '\n\n' + extra : '')
+  // 顺序按「变的频率」排：固定人格 → 固定规则/说明 → 少变块（事实/便签/探索经历）→ 记忆 notes 放最后。
+  // notes 每 5 轮可能被提取更新，放最后让它只断自己；extra 里的 facts/memo 改动较少，放它前面。
+  const base = promptText().replace('{memory}', '').replace(/\n{3,}/g, '\n\n').trimEnd()
+  const tail = [TIME_RULES_BLOCK, GAME_FALLBACK_BLOCK, extra, memoryBlock(notes), END_INSTRUCTION]
+    .filter(Boolean).join('\n\n')
+  return base + EXPLORE_PROMPT_BLOCK + ASK_PASTE_BLOCK + '\n\n' + tail
 }
 
 export function buildChatTail(o = {}) {
@@ -1580,16 +1591,12 @@ export function buildChatTail(o = {}) {
   // 对方甩过来的文档：只给她「摘要 + 相关的一小段」，全文不在历史里。
   if (o.docText) parts.push(o.docText)
   if (o.shelfMemory) parts.push(o.shelfMemory)
-  // 让她记得自己出门看过啥
-  try {
-    const trips = exploreTripsBrief(6)
-    if (trips) parts.push(trips)
-  } catch {}
+  // 探索经历（trips）已挪进静态前缀（buildStaticSystem 的 extra），这里不再重复塞。
   if (o.screenBlock) parts.push(String(o.screenBlock).trim())
   if (o.digestText) {
     parts.push('【你翻到的一段相关旧事（仅供你自己参考；和对方问的对得上就用，拿不准或对不上就照实说记不清，别硬套）】\n' + o.digestText)
   }
-  parts.push(o.gameText || '【关于棋局】如果对方提到下棋、复盘或这局怎么下的，你现在手上没有具体棋局面，直接说记不清或不知道，绝不许自己编造棋盘或结果。')
+  if (o.gameText) parts.push(o.gameText)
   if (o.memoText) parts.push(o.memoText)
   if (o.quoteContextText) {
     parts.push('【对方引用了一句你们之前说过的话】\n' + o.quoteContextText + '\n\n请结合这段话接话，不用再翻更多，找到答案就停。')
@@ -1597,7 +1604,7 @@ export function buildChatTail(o = {}) {
   if (o.rejectedHintText) parts.push(o.rejectedHintText)
   if (o.directive) parts.push(o.directive)
   if (o.drawingNote) parts.push(o.drawingNote)
-  parts.push('请用你自己的身份接着回。你说话时，「我」就是你，「你」就是对方，别把这两个字说反。')
+  // 结尾指令、棋局兜底、时间固定规则已挪进静态前缀，这里不再重复。
   return parts.join('\n\n')
 }
 
@@ -1670,8 +1677,7 @@ function timeBlock(history) {
     }
   }
   lines.push('· 判断「今天/昨天」时，以「对方睡醒」为界，不是日历午夜。')
-  lines.push('· 如果对方没明确说过睡醒，就别硬分「昨天/今天」，用「几小时前」「刚才」这种相对说法更稳。')
-  lines.push('· 对方睡没睡，只以对方自己说的话为准，不要根据现在几点去猜。')
+  // 上面这三条固定规则已挪进静态前缀（TIME_RULES_BLOCK），这里只保留随历史变化的「醒/睡」提示。
   return lines.length ? '【时间怎么算】\n' + lines.join('\n') : ''
 }
 
@@ -4995,7 +5001,10 @@ async function chat(ctx, req, res) {
           ? '【注意】对方把画板上的涂鸦发给你看了，图在这条消息的附件里。这是一张随手画的简笔画，可能很粗糙。聊到画的内容时：\n· 先照图里真实看到的说（有几条线、几个形状、大概在什么位置）。\n· 然后用「看起来像……」的方式猜，允许说「像花」「像猫」但别下死结论。\n· 看不清或完全没认出来，就直说「我有点看不清」，绝不许编造图里根本没有的东西。'
           : ''
         const memoText = memoBlock(memo)
-        const sysText = buildStaticSystem(memory, [factsStaticStr, memoText].filter(Boolean).join('\n\n'))
+        let tripsText = ''
+        try { tripsText = exploreTripsBrief(6) } catch {}
+        // 静态前缀尾部：facts/memo/探索经历（少变）→ notes（每 5 轮可能变，放最后只断自己）
+        const sysText = buildStaticSystem(memory, [factsStaticStr, memoText, tripsText].filter(Boolean).join('\n\n'))
         const tailText = buildChatTail({
           history, recallStr, backStr, factsStr, reelText, docText, shelfMemory,
           screenBlock, digestText,
@@ -5614,7 +5623,7 @@ async function notes(ctx, req, res) {
     return sendJson(res, 400, { error: 'bad json' })
   }
   const memory = cleanNotes(body && body.notes)
-  const history = normRealMessages(body && body.messages).slice(-40)
+  const history = normRealMessages(body && body.messages).slice(-20)
 
   if (history.length < 2) return sendJson(res, 200, { notes: memory, updated: false })
 

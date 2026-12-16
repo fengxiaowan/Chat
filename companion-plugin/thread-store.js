@@ -413,7 +413,18 @@ export function appendMessages(threadsDir, id, incoming, patch = {}, opts = {}) 
     if (patch.notes != null) meta.notes = defaultNotes(patch.notes)
     if (patch.createdAt && !meta.createdAt) meta.createdAt = String(patch.createdAt)
     if (Array.isArray(patch.dropped) && patch.dropped.length) {
-      meta.dropped = [...(Array.isArray(meta.dropped) ? meta.dropped : []), ...patch.dropped].slice(-200)
+      // 墓碑去重后再合并：重复项会把上限占满，把真正要删的旧墓碑挤出去（删过的消息会复活）
+      const prev = Array.isArray(meta.dropped) ? meta.dropped : []
+      const seen = new Set()
+      const merged = []
+      for (const d of [...prev, ...patch.dropped]) {
+        if (!d) continue
+        const k = tombKey(d)
+        if (seen.has(k)) continue
+        seen.add(k)
+        merged.push({ ts: d.ts, content: String(d.content || '') })
+      }
+      meta.dropped = merged.slice(-2000)
     }
     meta.updatedAt = new Date().toISOString()
   }

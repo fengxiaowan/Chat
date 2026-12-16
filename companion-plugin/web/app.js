@@ -185,6 +185,19 @@
     for (const d of (S.dropped || [])) set.add(String(d.ts) + '|' + String(d.content || ''))
     return set
   }
+  // 墓碑去重：重复删除同一条 / 多次保存会把重复项堆进来，占满上限把真正要删的挤掉。
+  function dedupeDropped(list) {
+    const seen = new Set()
+    const out = []
+    for (const d of (Array.isArray(list) ? list : [])) {
+      if (!d) continue
+      const k = String(d.ts) + '|' + String(d.content || '')
+      if (seen.has(k)) continue
+      seen.add(k)
+      out.push({ ts: d.ts, content: String(d.content || '') })
+    }
+    return out
+  }
 
   function read(k, d) {
     try {
@@ -213,7 +226,7 @@
       serverDropped.add(String(x.ts) + '|' + String(x.content || ''))
     }
     // 也存到本地：下次首屏能立刻过滤，不用等服务器
-    if (arr.length) write(LS.dropped, arr.slice(-200))
+    if (arr.length) write(LS.dropped, arr.slice(-2000))
   }
   function withoutDropped(list) {
     if (!serverDropped.size) return list
@@ -1293,7 +1306,7 @@
     if (!confirm(`删除选中的 ${picked.length} 条消息？删了就不会再出现（刷新也是）。`)) return
     // 1. 写墓碑：服务器和本地缓存都不许再显示它们
     for (const m of picked) S.dropped.push({ ts: m.ts, content: m.content })
-    if (S.dropped.length > 400) S.dropped = S.dropped.slice(-400)
+    S.dropped = dedupeDropped(S.dropped).slice(-2000)
     // 2. 从历史里移除
     S.history = S.history.filter((m) => !(m && DEL.picked.has(String(m.ts))))
     DEL.picked.clear()
@@ -3806,9 +3819,10 @@
       createdAt: S.createdAt || new Date().toISOString(),
     };
     if (S.clearNotes) payload.clearNotes = true;
-    // 告诉服务器哪些已被替换，让它真正删掉
-    const dropped = S.dropped || []
-    if (dropped.length) payload.dropped = dropped.slice(-20)
+    // 告诉服务器哪些已被替换/删除，让它真正删掉。
+    // 不能只发最近 20 条：一次删几十条或多次删除会把前面的墓碑丢掉，刷新后那些消息会复活。
+    const dropped = dedupeDropped(S.dropped).slice(-2000)
+    if (dropped.length) payload.dropped = dropped
     try {
       await fetch(BASE + '/save', {
         method: 'POST',
@@ -4455,7 +4469,7 @@
     for (const m of removed) {
       S.dropped.push({ ts: m.ts, content: m.content })
     }
-    if (S.dropped.length > 40) S.dropped = S.dropped.slice(-40)
+    if (S.dropped.length > 2000) S.dropped = dedupeDropped(S.dropped).slice(-2000)
     S.history = S.history.slice(0, myIdx + 1)
     renderAll()
 

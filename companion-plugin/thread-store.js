@@ -155,6 +155,7 @@ function buildMeta(id, patch, base) {
     threadId: id,
     title: String((patch && patch.title) || (base && base.title) || '').slice(0, 40) || '未命名',
     notes: defaultNotes((patch && patch.notes) || (base && base.notes)),
+    notesRev: String((patch && patch.notesRev) || (base && base.notesRev) || ''),
     createdAt: String((patch && patch.createdAt) || (base && base.createdAt) || now),
     updatedAt: now,
     dropped: Array.isArray(base && base.dropped) ? base.dropped.slice(-200) : [],
@@ -176,6 +177,7 @@ export function readThreadMeta(threadsDir, id) {
       threadId: id,
       title: meta.title || '未命名',
       notes: defaultNotes(meta.notes),
+      notesRev: meta.notesRev || '',
       dropped: Array.isArray(meta.dropped) ? meta.dropped : [],
       createdAt: meta.createdAt || '',
       updatedAt: meta.updatedAt || '',
@@ -248,6 +250,7 @@ export function readThreadFull(threadsDir, id) {
       threadId: id,
       title: (meta && meta.title) || '未命名',
       notes: defaultNotes(meta && meta.notes),
+      notesRev: (meta && meta.notesRev) || '',
       messages: out,
       dropped,
       createdAt: (meta && meta.createdAt) || '',
@@ -265,6 +268,7 @@ export function readThreadFull(threadsDir, id) {
       threadId: id,
       title: meta.title || '未命名',
       notes: defaultNotes(meta.notes),
+      notesRev: meta.notesRev || '',
       messages: [],
       dropped: Array.isArray(meta.dropped) ? meta.dropped : [],
       createdAt: meta.createdAt || '',
@@ -411,6 +415,7 @@ export function appendMessages(threadsDir, id, incoming, patch = {}, opts = {}) 
     // 更新可变字段
     if (patch.title != null) meta.title = String(patch.title).slice(0, 40) || meta.title || '未命名'
     if (patch.notes != null) meta.notes = defaultNotes(patch.notes)
+    if (patch.notesRev != null) meta.notesRev = String(patch.notesRev)
     if (patch.createdAt && !meta.createdAt) meta.createdAt = String(patch.createdAt)
     if (Array.isArray(patch.dropped) && patch.dropped.length) {
       // 墓碑去重后再合并：重复项会把上限占满，把真正要删的旧墓碑挤出去（删过的消息会复活）

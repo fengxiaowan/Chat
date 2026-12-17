@@ -1198,20 +1198,35 @@ function saveThread(body) {
       threadId,
       title: String((existing && existing.title) || '').slice(0, 40) || '未命名',
       notes: cleanNotes(existing && existing.notes),
+      notesRev: String((existing && existing.notesRev) || ''),
       messages: [],
       createdAt: String((existing && existing.createdAt) || new Date().toISOString()),
       updatedAt: new Date().toISOString(),
     }
   }
-  // 记忆保护：只补丁 dropped/title 的调用方（删一条消息、改标题、写墓碑）不该顺手把
-  // notes 一起清空。这个坑真踩过——删消息的脚本没带 notes，保存接口把整份记忆写成空。
-  // 规则：带了非空 notes 才覆盖；要真清空必须显式说 clearNotes: true（清空按钮走这条）。
+  // 记忆保护：
+  // 1) 只补丁 dropped/title 的调用方（删一条消息、改标题、写墓碑）不该顺手把 notes 清空；
+  //    空 notes 只有在显式 clearNotes: true 时才允许写入。
+  // 2) 乐观锁 notesRev：客户端基于旧版本（旧标签页/手机里残留的 localStorage）发来的非空
+  //    notes 不覆盖服务端，防止旧记忆把新记忆冲掉（2026-12-17 真踩过：旧笔记冲回只剩两条）。
   const existingMeta = readThread(threadId)
+  const existingNotes = cleanNotes(existingMeta && existingMeta.notes)
+  const existingRev = String((existingMeta && existingMeta.notesRev) || '')
   const incomingNotes = cleanNotes(body && body.notes)
   const notesEmpty = FIELDS.every((f) => !(incomingNotes[f] || []).length)
-  const notes = (notesEmpty && !(body && body.clearNotes))
-    ? cleanNotes(existingMeta && existingMeta.notes)
-    : incomingNotes
+  const clearNotes = !!(body && body.clearNotes)
+  const sameNotes = JSON.stringify(incomingNotes) === JSON.stringify(existingNotes)
+  const hasRev = !!(body && typeof body.notesRev === 'string')
+  const stale = !clearNotes && !notesEmpty && !sameNotes && (!hasRev || body.notesRev !== existingRev)
+  let notes = existingNotes
+  let notesRev = existingRev
+  if (clearNotes) {
+    notes = incomingNotes
+    notesRev = new Date().toISOString()
+  } else if (!stale && !notesEmpty && !sameNotes) {
+    notes = incomingNotes
+    notesRev = new Date().toISOString()
+  }
   THREAD_STORE.appendMessages(
     THREADS_DIR,
     threadId,
@@ -1219,6 +1234,7 @@ function saveThread(body) {
     {
       title: body && body.title,
       notes,
+      notesRev,
       createdAt: body && body.createdAt,
       // 墓碑清单：被删掉的消息，永远不许再合并回来。只留最近 200 条。
       dropped,
@@ -1244,6 +1260,7 @@ function saveThread(body) {
     threadId,
     title: String((body && body.title) || '').slice(0, 40) || '未命名',
     notes,
+    notesRev,
     messages: recent,
     dropped,
     createdAt: String((body && body.createdAt) || ''),
@@ -4045,7 +4062,7 @@ async function serveGet(request) {
     const meta = curId ? THREAD_STORE.readThreadMeta(THREADS_DIR, curId) : null
     if (!meta) return jsonResponse({ empty: true })
     const total = meta.count || 0
-    const head = { threadId: curId, title: meta.title, notes: meta.notes, dropped: meta.dropped, createdAt: meta.createdAt, updatedAt: meta.updatedAt }
+    const head = { threadId: curId, title: meta.title, notes: meta.notes, notesRev: meta.notesRev || '', dropped: meta.dropped, createdAt: meta.createdAt, updatedAt: meta.updatedAt }
     const aroundParam = url.searchParams.get('around')
     const aroundTs = aroundParam ? Number(aroundParam) : NaN
     if (Number.isFinite(aroundTs) && aroundTs > 0) {
@@ -4436,8 +4453,10 @@ async function memEdit(ctx, req, res) {
     }
     notes[field] = list
     // 只更新元信息（notes），不动消息段；空 incoming 即纯 meta 补丁。
-    THREAD_STORE.appendMessages(THREADS_DIR, threadId, [], { notes })
-    return sendJson(res, 200, { ok: true, notes })
+    // 同时刷新 notesRev：让其它还开着旧页面的客户端知道自己的记忆版本过期了。
+    const notesRev = new Date().toISOString()
+    THREAD_STORE.appendMessages(THREADS_DIR, threadId, [], { notes, notesRev })
+    return sendJson(res, 200, { ok: true, notes, notesRev })
   } catch (error) {
     return sendJson(res, 500, { error: String((error && error.message) || error).slice(0, 160) })
   }
@@ -4556,7 +4575,7 @@ async function save(ctx, req, res) {
     const rawRecent = THREAD_STORE.readRecentMessages(THREADS_DIR, thread.threadId, Math.max(need, 0))
     const baseIndex = Math.max(0, (total || rawRecent.length) - rawRecent.length)
     maybeGenerateEpisodes(ctx, thread.threadId, rawRecent, baseIndex)
-    return sendJson(res, 200, { ok: true, threadId: thread.threadId, updatedAt: thread.updatedAt })
+    return sendJson(res, 200, { ok: true, threadId: thread.threadId, updatedAt: thread.updatedAt, notes: thread.notes, notesRev: thread.notesRev })
   } catch (error) {
     return sendJson(res, 500, { error: String((error && error.message) || error).slice(0, 200) })
   }
@@ -5062,6 +5081,9 @@ async function chat(ctx, req, res) {
           temperature: cfg.temperature,
           maxTokens: cfg.maxTokens,
           reasoningEffort: cfg.reasoningEffort,
+          // 让 standalone 的转发层在 system 与这条 user 之间插入固定的 user/assistant 锚点，
+          // 满足中转站节点粘性对标准多轮结构的要求（见 companion-standalone/server.js）
+          cacheAnchor: true,
           signal: abort.signal,
         }
         for await (const chunk of ctx.llm.stream(options)) {

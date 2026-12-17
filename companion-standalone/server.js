@@ -63,12 +63,20 @@ let lastProTr = ''
 let lastProSys = ''
 
 async function* relayStream(options) {
+  const msgs = []
+  if (options && options.system) msgs.push({ role: 'system', content: options.system })
+  // 中转站（天明/老黄渠道）的节点粘性要求标准多轮结构：system 后面必须有一组固定不变的
+  // user + assistant 锚点，再跟本轮变化的 user。否则「system + 单条 user（整段记录+尾巴）」
+  // 这种拼法粘不住缓存节点——尾巴改一个字就 0 命中（2026-12-17 实测，加锚点后改尾巴命中 768/952）。
+  // 锚点内容永远固定，不能带时间/随机数，否则同样打断前缀。
+  if (options && options.cacheAnchor && options.messages && options.messages.length) {
+    msgs.push({ role: 'user', content: '（以上是系统设定。下面是之前的聊天记录，请接着聊。）' })
+    msgs.push({ role: 'assistant', content: '好的。' })
+    msgs.push(...options.messages)
+  }
   const body = {
     model: mapModel(options && options.model),
-    messages: [
-      ...(options && options.system ? [{ role: 'system', content: options.system }] : []),
-      ...((options && options.messages) || []),
-    ],
+    messages: msgs,
     temperature: options && options.temperature != null ? options.temperature : 1,
     max_tokens: options && options.maxTokens != null ? options.maxTokens : 600,
     stream: true,
@@ -117,7 +125,8 @@ async function* relayStream(options) {
   let cacheNote = ''
   try {
     const sys = body.messages.find((m) => m && m.role === 'system')
-    const usr = body.messages.find((m) => m && m.role === 'user')
+    // 取最后一条 user：前面可能有固定的 user/assistant 锚点，真正的内容在最后
+    const usr = body.messages.findLast((m) => m && m.role === 'user')
     const h = (s) => createHash('sha1').update(String(s)).digest('hex').slice(0, 10)
     if (sys) sysHash = h(sys.content)
     if (usr) {
@@ -170,7 +179,13 @@ async function* relayStream(options) {
       if (json.usage && !loggedUsage) {
         loggedUsage = true
         const u = json.usage || {}
-        logLine('usage', `model=${body.model} prompt=${u.prompt_tokens} hit=${u.prompt_cache_hit_tokens || 0} miss=${u.prompt_cache_miss_tokens || 0} credit=${u.credit} sys=${sysHash} tr=${trHash} trLen=${trLen} usrLen=${usrLen}${cacheNote}`)
+        // 新中继有两条上游：一条按标准字段返回 prompt_cache_hit_tokens；
+        // 另一条把命中数放在 prompt_tokens_details.cached_tokens / cache_hit_tokens，标准字段恒为 0。
+        // 这里统一取真实值，避免把「上游不支持/没命中」和「字段没填」混在一起。
+        const cached = u.prompt_tokens_details && u.prompt_tokens_details.cached_tokens
+        const hit = Number(u.prompt_cache_hit_tokens || 0) || Number(u.cache_hit_tokens || 0) || Number(cached || 0)
+        const miss = Number(u.prompt_cache_miss_tokens || 0) || Number(u.cache_miss_tokens || 0) || Math.max(0, Number(u.prompt_tokens || 0) - hit)
+        logLine('usage', `model=${body.model} prompt=${u.prompt_tokens} hit=${hit} miss=${miss} credit=${u.credit} sys=${sysHash} tr=${trHash} trLen=${trLen} usrLen=${usrLen}${cacheNote}`)
       }
       const choice = json.choices && json.choices[0]
       const delta = choice && choice.delta

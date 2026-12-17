@@ -1,5 +1,5 @@
 {
-  "baseUrl": "http://192.238.253.97:28080/v1",
+  "baseUrl": "https://tmai.ffuf.cn/v1",
   "chatModel": "deepseek-v4-pro",
   "extractModel": "deepseek-v4.1-flash",
   "port": 8788

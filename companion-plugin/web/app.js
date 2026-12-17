@@ -63,6 +63,7 @@
   const LS = {
     hist: 'companion.history.v3',
     notes: 'companion.notes.v4',
+    notesRev: 'companion.notesrev.v1',
     thread: 'companion.thread.v1',
     dropped: 'companion.dropped.v1',
     regen: 'companion.regen.v1',
@@ -76,6 +77,9 @@
     total: 0,
     hasMore: false,
     notes: normalizeNotes(EMPTY_NOTES),
+    // 记忆版本号（乐观锁）：只有基于当前版本的改动才允许覆盖服务端记忆，
+    // 防止旧标签页/手机里残留的旧 localStorage 把新记忆冲掉。
+    notesRev: '',
     threadId: '',
     title: '',
     limit: 26,
@@ -3815,6 +3819,7 @@
       threadId: S.threadId,
       title: S.title,
       notes: S.notes,
+      notesRev: S.notesRev,
       messages: S.history,
       createdAt: S.createdAt || new Date().toISOString(),
     };
@@ -3824,15 +3829,25 @@
     const dropped = dedupeDropped(S.dropped).slice(-2000)
     if (dropped.length) payload.dropped = dropped
     try {
-      await fetch(BASE + '/save', {
+      const r = await fetch(BASE + '/save', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
       S.clearNotes = false;
+      // 服务端可能拒绝过期版本的 notes（旧客户端冲不回新记忆）：以服务端返回的版本/内容为准
+      try {
+        const d = await r.json();
+        if (d && typeof d.notesRev === 'string') S.notesRev = d.notesRev;
+        if (d && d.notes && JSON.stringify(normalizeNotes(d.notes)) !== JSON.stringify(S.notes)) {
+          S.notes = normalizeNotes(d.notes);
+          renderMem();
+        }
+      } catch {}
     } catch {}
     write(LS.hist, S.history.slice(-CACHE_MAX));
     write(LS.notes, S.notes);
+    write(LS.notesRev, S.notesRev);
     write(LS.thread, S.threadId);
   }
 
@@ -4803,6 +4818,10 @@
       const d = await r.json();
       if (r.ok && d.notes) {
         S.notes = normalizeNotes(d.notes);
+        if (typeof d.notesRev === 'string') {
+          S.notesRev = d.notesRev;
+          write(LS.notesRev, S.notesRev);
+        }
         renderMem();
         write(LS.notes, S.notes);
       } else if (!r.ok) {
@@ -5037,6 +5056,8 @@
       S.queue = []; S.idx = 0; S.done = true;
       S.history = t.messages;
       S.notes = normalizeNotes(t.notes);
+      S.notesRev = typeof t.notesRev === 'string' ? t.notesRev : '';
+      write(LS.notesRev, S.notesRev);
       S.threadId = t.threadId;
       S.title = t.title || '';
       S.createdAt = t.createdAt;
@@ -5829,6 +5850,7 @@
     T.round = null;
     saveRound();
     S.notes = normalizeNotes(EMPTY_NOTES);
+    S.clearNotes = true;
     S.threadId = newId();
     S.title = '';
     S.queue = []; S.idx = 0; S.done = true;
@@ -5843,7 +5865,7 @@
   function flush() {
     try {
       const payload = JSON.stringify({
-        threadId: S.threadId, title: S.title, notes: S.notes,
+        threadId: S.threadId, title: S.title, notes: S.notes, notesRev: S.notesRev,
         messages: S.history, createdAt: S.createdAt,
       });
       navigator.sendBeacon(BASE + '/save', new Blob([payload], { type: 'application/json' }));
@@ -5882,6 +5904,7 @@
     S.total = S.history.length;
     S.hasMore = false;
     S.notes = normalizeNotes(read(LS.notes, EMPTY_NOTES));
+    S.notesRev = read(LS.notesRev, '');
     S.threadId = localThread || newId();
     S.title = S.history.length ? titleOf(S.history) : '';
     // 刷新后恢复「可重生成」状态：最后一句是我说的就有骰子
@@ -5926,12 +5949,14 @@
         S.total = remote.total || S.history.length;
         S.hasMore = !!remote.hasMore;
         S.notes = normalizeNotes(remote.notes);
+        S.notesRev = typeof remote.notesRev === 'string' ? remote.notesRev : '';
         S.threadId = remote.threadId || S.threadId;
         S.title = remote.title || S.title;
         S.createdAt = remote.createdAt;
         write(LS.thread, S.threadId);
         write(LS.hist, S.history.slice(-CACHE_MAX));
         write(LS.notes, S.notes);
+        write(LS.notesRev, S.notesRev);
         // 服务器数据到位后重建一次（本地缓存可能不完整）
         try { restoreRound() } catch {}
         renderAll();

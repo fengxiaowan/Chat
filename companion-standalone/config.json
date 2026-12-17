@@ -1,7 +1,6 @@
 {
-  "baseUrl": "http://45.207.212.80:28080/v1",
+  "baseUrl": "http://192.238.253.97:28080/v1",
   "chatModel": "deepseek-v4-pro",
-  "extractModel": "deepseek-v4-flash",
-  "port": 8788,
-  "apiKey": "sk-ar-5524844588eaa719ab23aec838a0b3a4e4c64e39e31873b49c34d58c1ac6c089"
+  "extractModel": "deepseek-v4.1-flash",
+  "port": 8788
 }

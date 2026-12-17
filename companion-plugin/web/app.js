@@ -2720,7 +2720,7 @@
     ttsPrefetchBusy = true;
     const { key } = job;
     const ctl = new AbortController();
-    const timer = setTimeout(() => ctl.abort(), 15000);
+    const timer = setTimeout(() => ctl.abort(), 45000);
     try {
       const url = BASE + '/tts?text=' + encodeURIComponent(key);
       fetch(url, { credentials: 'same-origin', signal: ctl.signal })
@@ -2920,7 +2920,7 @@
   // 成功返回可播放的 blob URL；失败返回 ''。
   async function redownloadTts(key, opts = {}) {
     const ctl = new AbortController();
-    const timer = setTimeout(() => ctl.abort(), 25000);
+    const timer = setTimeout(() => ctl.abort(), 45000);
     try {
       // 显式用相对路径 + 当前 origin，避免页面 URL 里若带 user:pass@ 时 fetch 抛
       // “Request cannot be constructed from a URL that includes credentials”。
@@ -5493,6 +5493,93 @@
   bindFoldToggle('episodes-toggle', 'episodes-body');
   bindFoldToggle('facts-toggle', 'facts-body');
   bindFoldToggle('body-toggle', 'body-body');
+  bindFoldToggle('model-toggle', 'model-body');
+
+  // 模型切换（pro / flash）：存的是通用名，服务端 mapModel 按当前通道映射成该通道的模型
+  const modelRadios = document.querySelectorAll('input[name="model"]');
+  const modelTag = $('model-tag');
+  const whoEl = $('who');
+  function syncModelUI() {
+    const isFlash = /flash/i.test(S.model || '');
+    modelRadios.forEach((el) => { el.checked = (el.value === S.model); });
+    if (modelTag) modelTag.textContent = isFlash ? 'flash' : 'pro';
+    if (whoEl) {
+      whoEl.textContent = isFlash ? '小小咪' : '小咪';
+      if (!whoArmed) whoEl.title = '点一下切换模型（当前 ' + (isFlash ? 'flash' : 'pro') + '）';
+    }
+  }
+  let modelBusy = false;
+  async function switchModel(model) {
+    if (modelBusy) return;
+    modelBusy = true;
+    try {
+      const r = await fetch(BASE + '/model', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model }),
+      });
+      if (r.ok) S.model = model;
+      else throw new Error('http ' + r.status);
+    } catch (e) {
+      setStatus('模型没切过去，再试一次', false);
+    } finally {
+      modelBusy = false;
+      syncModelUI();
+    }
+  }
+  modelRadios.forEach((el) => {
+    el.addEventListener('change', async () => {
+      if (!el.checked) return;
+      disarmWho();
+      await switchModel(el.value);
+    });
+  });
+
+  // 左上角名字当模型开关：跟「继续」一样两段确认防误触——
+  // 第一次点只是上膛（名字变橙），3 秒内再点一下才真的切过去。
+  const WHO_ARM_MS = 3000;
+  const WHO_MIN_GAP = 220;
+  let whoArmed = false;
+  let whoArmedAt = 0;
+  let whoTimer = 0;
+  function paintWho() {
+    if (!whoEl) return;
+    whoEl.classList.toggle('armed', whoArmed);
+    const isFlash = /flash/i.test(S.model || '');
+    const next = isFlash ? 'pro（小咪）' : 'flash（小小咪）';
+    whoEl.title = whoArmed
+      ? '再点一下才切到 ' + next
+      : '点一下切换模型（当前 ' + (isFlash ? 'flash' : 'pro') + '）';
+  }
+  function disarmWho() {
+    if (whoTimer) { clearTimeout(whoTimer); whoTimer = 0 }
+    if (!whoArmed) return;
+    whoArmed = false;
+    paintWho();
+  }
+  function armWho() {
+    whoArmed = true;
+    whoArmedAt = Date.now();
+    paintWho();
+    if (navigator.vibrate) { try { navigator.vibrate(12) } catch {} }
+    if (whoTimer) clearTimeout(whoTimer);
+    whoTimer = setTimeout(() => {
+      whoTimer = 0;
+      whoArmed = false;
+      paintWho();
+    }, WHO_ARM_MS);
+  }
+  if (whoEl) {
+    whoEl.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      if (modelBusy) return;
+      if (!whoArmed) { armWho(); return }
+      if (Date.now() - whoArmedAt < WHO_MIN_GAP) return;
+      const next = /flash/i.test(S.model || '') ? 'deepseek-v4-pro' : 'deepseek-flash';
+      disarmWho();
+      await switchModel(next);
+    });
+  }
 
   // 自动朗读开关
   const apEl = $('autoplay');
@@ -5858,10 +5945,16 @@
       try {
         const ctl = new AbortController();
         const timer = setTimeout(() => ctl.abort(), 4000);
-        const info = await (await fetch(BASE + '/info', { cache: 'no-store', signal: ctl.signal })).json();
+        const [info, ch] = await Promise.all([
+          fetch(BASE + '/info', { cache: 'no-store', signal: ctl.signal }).then((r) => r.json()),
+          fetch(BASE + '/channel', { cache: 'no-store', signal: ctl.signal }).then((r) => r.json()).catch(() => null),
+        ]);
         clearTimeout(timer);
         if (info && info.historyTurns) S.limit = info.historyTurns;
         if (info && info.model) S.model = info.model;
+        const badge = $('who-badge');
+        if (badge) badge.hidden = !(ch && ch.provider === 'official');
+        syncModelUI();
         updateUsage();
       } catch {}
     })();

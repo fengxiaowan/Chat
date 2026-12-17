@@ -160,7 +160,15 @@ function threadMaxMessages() {
 }
 
 function promptText() {
-  try { return read('prompt.md') } catch { return FALLBACK_PROMPT }
+  let text
+  try { text = read('prompt.md') } catch { return FALLBACK_PROMPT }
+  // 【到边界了】整段只在用 pro 时带；纯 flash 时摘掉（不单独设开关，跟模型走）
+  try {
+    if (/flash/i.test(String(tune().model || ''))) {
+      text = text.replace(/\n+【到边界了】[\s\S]*?(?=\n\n【|$)/, '')
+    }
+  } catch {}
+  return text
 }
 
 function notesText() {
@@ -3873,7 +3881,7 @@ async function synthTts(text, opts = {}) {
         execFile(
           PYTHON,
           ['-m', 'edge_tts', '--voice', voice, '--rate', rate, '--volume', volume, '--file', fileURLToPath(txt), '--write-media', fileURLToPath(mp3)],
-          { timeout: 30000 },
+          { timeout: 60000 },
           (err) => (err ? reject(err) : resolve()),
         )
       })
@@ -3967,8 +3975,9 @@ async function serveGet(request) {
     return new Response(read('index.html'), {
       headers: {
         'content-type': 'text/html; charset=utf-8',
-        // 页面壳可以短暂复用；对话数据仍由 /current 单独取，不进缓存。
-        'cache-control': 'private, max-age=60, stale-while-revalidate=300',
+        // 页面壳不缓存：改版后手机/浏览器常拿到旧壳，指向旧版 app.js，出现「新功能点了没反应」。
+        // 对话数据仍由 /current 单独取，不进缓存。
+        'cache-control': 'no-cache',
         'set-cookie': `companion_auth=${authCookie()}; Max-Age=2592000; Path=/liao; SameSite=Lax`,
       },
     })
@@ -4143,7 +4152,7 @@ async function serveGet(request) {
   }
   if (path === `${BASE}/tts`) {
     const text = (url.searchParams.get('text') || '').trim()
-    if (!text || text.length > 300) return jsonResponse({ error: 'bad text' }, 400)
+    if (!text || text.length > 800) return jsonResponse({ error: 'bad text' }, 400)
     const fresh = url.searchParams.get('fresh') === '1'
     try {
       const mp3 = await synthTts(text, { fresh })

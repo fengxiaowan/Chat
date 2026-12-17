@@ -1,5 +1,16 @@
 [
   {
+    "id": "x-d866137e-4f8",
+    "title": "俄乌战场上AI具体被用在哪些环节（目标识别、无人机末端自主打击、信号定位），有没",
+    "status": "done",
+    "startedAt": "2026-12-16T16:41:14.570Z",
+    "endedAt": "2026-12-16T16:43:14.082Z",
+    "reason": "budget",
+    "cost": null,
+    "steps": 10,
+    "test": false
+  },
+  {
     "id": "x-cf9b8e13-594",
     "title": "人形机器人发展到什么程度了？陪伴型，长得好看的，可以植入自己的AI的",
     "status": "done",

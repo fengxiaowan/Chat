@@ -35,11 +35,10 @@ function logLine(tag, text) {
   try { appendFileSync(LOG_PATH, `[${new Date().toISOString()}] ${tag} ${String(text).slice(0, 400).replace(/\s+/g, ' ')}\n`) } catch {}
 }
 
-// 把插件的 DSH 模型名映射到中转的模型名
+// 把插件的 DSH 模型名映射到当前通道的模型名（模型名跟着 config 走，不再用 /v4/ 反推服务商）
 function mapModel(model) {
   const m = String(model || '')
-  // relay 只认 deepseek-v4-flash；旧配置可能误写成 deepseek-flash，这里兜底纠正
-  if (/flash/i.test(m)) return /v4/.test(EXTRACT_MODEL) ? EXTRACT_MODEL : 'deepseek-v4-flash'
+  if (/flash/i.test(m)) return EXTRACT_MODEL
   if (/pro/i.test(m)) return CHAT_MODEL
   return m || CHAT_MODEL
 }
@@ -566,6 +565,16 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/healthz') {
       res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' })
       res.end('ok')
+      return
+    }
+    // 前端标题标记：当前走官方时在「小咪」后面显示「官」字
+    if (url.pathname === '/liao/channel' && req.method === 'GET') {
+      if (!checkAuth(req.headers)) {
+        res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="companion"', 'content-type': 'text/plain; charset=utf-8' })
+        res.end('Unauthorized')
+        return
+      }
+      sendJsonLocal(res, 200, { provider: /api\.deepseek\.com/i.test(BASE_URL) ? 'official' : 'relay' })
       return
     }
     const route = matchRoute(url.pathname, req.method)

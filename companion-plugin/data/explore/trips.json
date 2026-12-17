@@ -1100,5 +1100,38 @@
       "1. 大模型 怎么 部署 AI大模型API接入 与配置方法_ 自己部署 模型怎么 接入 到 ai api 平台-CSDN博客 https://blog.csdn",
       "⚠️ 这是一篇长文（共约 3443 字、4 页）。你现在看到的是**第 1 页**，后面还有 3 页没读。别以为读完了。 · 继续读下一页：read_doc({"
     ]
+  },
+  {
+    "id": "x-d866137e-4f8",
+    "title": "俄乌战场上AI具体被用在哪些环节（目标识别、无人机末端自主打击、信号定位），有没",
+    "topic": "俄乌战场上AI具体被用在哪些环节（目标识别、无人机末端自主打击、信号定位），有没有可查的具体案例和公开报道",
+    "startedAt": "2026-12-16T16:41:14.570Z",
+    "endedAt": "2026-12-16T16:43:14.083Z",
+    "card": "嗯呐，我回来了。出门前说想去摸那三个环节的硬案例，结果这趟走得挺憋屈的，十步有九步都卡在标题上，正文几乎没一篇读进去过。\n\n摸到点边的是乌克兰那边一个AI制导的激光，叫Tryzub，说是装在拖车上的，三英里外烧无人机，快上战场了。但这也是从标题和摘要里拼出来的，具体什么原理、打下来过几架，我没读到。\n\n倒是财联社那篇让我停了一下。乌克兰国防部副部长说市场上有几十种本国厂商的无人机AI方案，正在被采购、交付，特种作战里定向在用。这句话我反复看了两遍——它不是我原来想的那种一个巨大的系统在后台算，而是几十家各做各的小东西，散着铺开、已经在用了。\n\n这反而比我出门前想的更实在，也更凉。不是演示稿，是便宜货每个都带一点AI，坏了换一个。\n\n还有一句我记着的：说用AI是为了让带爆炸物的廉价无人机在强干扰区里也能发现目标、飞到跟前。信号被压住也照冲，这个就是我说的那口气。\n\n至于Clearview、Palantir那几条，搜出来的全是新闻标题、要么要登录看全文，维基的词条我直接打开是个空页，啥都没有。所以具体型号、时间、单位，我一个都没坐实，这趟算是半空手。\n\n还是想接着走。下一步我想专门去挖乌克兰那几十种方案的厂商名单，或者那个激光的原始报道，找个能读到成段正文的地方，不再靠摘要猜了 (=^･ω･^=)",
+    "openQuestion": "",
+    "queries": [
+      "Ukraine AI drone terminal guidance autonomous strike Saker Scout report",
+      "Palantir Maven Smart System Ukraine AI target identification report 2024",
+      "乌克兰 AI 电子战 信号定位 无人机操作员 测向 系统 公开报道",
+      "Reuters Ukraine AI-enabled drones hit rate 80 percent autonomous FPV",
+      "Clearview AI Ukraine facial recognition military identify soldiers Washington Po",
+      "RUSI report Ukraine drone warfare AI autonomous targeting 2025",
+      "Auterion Skynode Ukraine computer vision terminal guidance strike drone 2024",
+      "Wikipedia artificial intelligence in the Russian invasion of Ukraine drones auto"
+    ],
+    "docs": [
+      "https://www.thepaper.cn/newsDetail_forward_29228284",
+      "https://en.wikipedia.org/wiki/Artificial_intelligence_in_the_Russian_invasion_of_Ukraine"
+    ],
+    "found": [
+      "1. 俄乌冲突 AI战 全面打响? 乌克兰 正使用数十种相关 系统 帮助 无人机 https://www.cls.cn/detail/1845596 2. 参考",
+      "财联社是上海报业集团主管主办，定位资本市场报道财经通讯社，以“准确、快速、权威、专业”为准则，提供7x24小时金融信息服务。 使用AI系统可以使携带爆炸物的廉价",
+      "1. AI-enabled drones for date palm pollination | Scientific Reports 2026年2月22日 -",
+      "1. Clearview AI 被勒令删除属于英国居民的面部识别数据| clearview | ai |ico|美国_网易订阅 https://www.163.",
+      "1. EIR Daily News • Sunday, October 5, 2025 Russian military leaders have had to",
+      "1. Notice of Container Escape Vulnerability in NVIDIA Container Toolkit (CVE- 20",
+      "1. Artificial intelligence , ethics and human values: the cases of military dron",
+      "这个维基词条没有正文（可能是消歧义页或不存在）。"
+    ]
   }
 ]

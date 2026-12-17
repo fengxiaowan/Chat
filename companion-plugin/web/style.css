@@ -839,7 +839,32 @@ header {
 }
 .title { display: flex; align-items: baseline; gap: 8px; }
 .actions { display: flex; align-items: center; gap: 2px; }
-#who { font-size: 16px; font-weight: 600; letter-spacing: .5px; }
+#who {
+  font-size: 16px; font-weight: 600; letter-spacing: .5px;
+  border: 0; background: transparent; color: inherit; font-family: inherit;
+  padding: 2px 4px; margin: -2px -4px; border-radius: 5px;
+  cursor: pointer; touch-action: manipulation;
+}
+#who:hover { background: #eaeaea; }
+/* 点一下只是上膛：变橙色，3 秒内再点一下才真正切模型（防误触） */
+#who.armed { color: #e08b3c; animation: send-armed 1.2s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  #who.armed { animation: none; }
+}
+.who-badge {
+  display: inline-block;
+  margin-left: 5px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: 0;
+  color: #b4552d;
+  background: #f6e3d8;
+  border: 1px solid #e8c7b5;
+  vertical-align: 2px;
+}
 .status { font-size: 11px; color: #9a9a9a; }
 .status.typing { color: #7bbf55; }
 .gear {
@@ -902,8 +927,9 @@ header {
 .bubble-retry-btn.show { opacity: .55; }
 .bubble-retry-btn.spinning { opacity: .9; animation: tts-spin .8s linear infinite; }
 @keyframes tts-spin { from { transform: translateY(-50%) rotate(0deg); } to { transform: translateY(-50%) rotate(360deg); } }
-/* 这句读不出来时给气泡一个淡提示边 */
+/* 这句读不出来时给气泡一个淡提示边，并让 ↻ 常驻可见（手机上不用长按也能点） */
 .bubble.tts-bad { box-shadow: 0 0 0 1px rgba(214, 120, 90, .55) inset; }
+.bubble.tts-bad .bubble-retry-btn { opacity: .8; }
 @keyframes pop { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 
 .bubble {

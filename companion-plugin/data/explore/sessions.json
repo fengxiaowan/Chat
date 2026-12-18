@@ -1,5 +1,38 @@
 [
   {
+    "id": "x-3250a2eb-6ad",
+    "title": "Claude证明黎曼猜想",
+    "status": "done",
+    "startedAt": "2026-12-18T15:19:02.970Z",
+    "endedAt": "2026-12-18T15:21:18.697Z",
+    "reason": "budget",
+    "cost": null,
+    "steps": 11,
+    "test": false
+  },
+  {
+    "id": "x-d20874d5-507",
+    "title": "2026年11月20日Levent Alpöge借Claude证明黎曼猜想的报道",
+    "status": "done",
+    "startedAt": "2026-12-18T15:00:33.765Z",
+    "endedAt": "2026-12-18T15:02:21.449Z",
+    "reason": "budget",
+    "cost": null,
+    "steps": 10,
+    "test": false
+  },
+  {
+    "id": "x-a7ccb78a-1b3",
+    "title": "2026年11月20日Levent Alpöge借Claude证明黎曼猜想的报道",
+    "status": "done",
+    "startedAt": "2026-12-18T14:54:18.072Z",
+    "endedAt": "2026-12-18T14:54:38.503Z",
+    "reason": "stuck",
+    "cost": null,
+    "steps": 2.1,
+    "test": false
+  },
+  {
     "id": "x-d866137e-4f8",
     "title": "俄乌战场上AI具体被用在哪些环节（目标识别、无人机末端自主打击、信号定位），有没",
     "status": "done",

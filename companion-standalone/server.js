@@ -9,7 +9,6 @@ import { createHash } from 'node:crypto'
 import { readFileSync, existsSync, appendFileSync, statSync, openSync, readSync, closeSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { gzipSync, brotliCompressSync } from 'node:zlib'
-import { apply as applyPlugin, goAuthToken, checkAuth } from '../companion-plugin/index.js'
 import { voiceKeyDown, voiceKeyTap, voiceKeyUp, voiceKeyMode, voiceKeyShutdown } from './voice-key.js'
 
 const CONFIG_PATH = fileURLToPath(new URL('./config.json', import.meta.url))
@@ -19,6 +18,12 @@ const config = JSON.parse(readFileSync(CONFIG_PATH, 'utf8'))
 const localConfig = existsSync(LOCAL_CONFIG_PATH)
   ? JSON.parse(readFileSync(LOCAL_CONFIG_PATH, 'utf8'))
   : {}
+
+// 测试/隔离实例：数据目录必须在加载插件之前确定（插件顶层就会解析 DATA_URL）。
+// 优先级：环境变量 COMPANION_DATA_DIR > config.dataDir > 默认 ./companion-plugin/data/
+const DATA_DIR_OVERRIDE = process.env.COMPANION_DATA_DIR || config.dataDir || localConfig.dataDir || ''
+if (DATA_DIR_OVERRIDE) process.env.COMPANION_DATA_DIR = DATA_DIR_OVERRIDE
+const { apply: applyPlugin, goAuthToken, checkAuth } = await import('../companion-plugin/index.js')
 
 const BASE_URL = String(config.baseUrl || '').replace(/\/+$/, '')
 const API_KEY = String(localConfig.apiKey || config.apiKey || '')
@@ -69,9 +74,14 @@ async function* relayStream(options) {
   // user + assistant 锚点，再跟本轮变化的 user。否则「system + 单条 user（整段记录+尾巴）」
   // 这种拼法粘不住缓存节点——尾巴改一个字就 0 命中（2026-12-17 实测，加锚点后改尾巴命中 768/952）。
   // 锚点内容永远固定，不能带时间/随机数，否则同样打断前缀。
-  if (options && options.cacheAnchor && options.messages && options.messages.length) {
-    msgs.push({ role: 'user', content: '（以上是系统设定。下面是之前的聊天记录，请接着聊。）' })
-    msgs.push({ role: 'assistant', content: '好的。' })
+  // 锚点只给带 cacheAnchor 的聊天请求用；其余调用（探索/记忆提取/便签续写/标题/回忆…）
+  // 没有锚点，但 messages 必须照发——之前把 push 写进了 cacheAnchor 分支里，
+  // 导致这些请求只发了 system、user 消息全丢（探索看不到方向、便签续写变模板话）。
+  if (options && options.messages && options.messages.length) {
+    if (options.cacheAnchor) {
+      msgs.push({ role: 'user', content: '（以上是系统设定。下面是之前的聊天记录，请接着聊。）' })
+      msgs.push({ role: 'assistant', content: '好的。' })
+    }
     msgs.push(...options.messages)
   }
   const body = {

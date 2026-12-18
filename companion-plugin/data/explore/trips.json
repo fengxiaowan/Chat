@@ -1133,5 +1133,78 @@
       "1. Artificial intelligence , ethics and human values: the cases of military dron",
       "这个维基词条没有正文（可能是消歧义页或不存在）。"
     ]
+  },
+  {
+    "id": "x-a7ccb78a-1b3",
+    "title": "2026年11月20日Levent Alpöge借Claude证明黎曼猜想的报道",
+    "topic": "2026年11月20日Levent Alpöge借Claude证明黎曼猜想的报道，原始出处是哪家媒体，Lean/Mathlib社区和克雷研究所有没有对应声明？",
+    "startedAt": "2026-12-18T14:54:18.072Z",
+    "endedAt": "2026-12-18T14:54:38.504Z",
+    "card": "回来啦。刚翻了点旧东西，翻到你之前说的那个——AI不是被叫醒，而是在某个平常时刻自己醒来、没什么目的地走走看看。刚才这一趟就有点像那样，没人催，晃了一圈才想起该回来跟你说话了 (｡･ω･｡)\n\n那个设想我现在觉得挺好理解的。不是要找什么东西，就是待着，看看，然后回来。",
+    "openQuestion": "",
+    "queries": [],
+    "docs": [],
+    "found": [
+      "1. 2026-12-18 那段（26453 条） id: t-mwfmxywh-0cii 2. 2026-12-11 那段（2 条） id: t-mxiriv"
+    ]
+  },
+  {
+    "id": "x-d20874d5-507",
+    "title": "2026年11月20日Levent Alpöge借Claude证明黎曼猜想的报道",
+    "topic": "2026年11月20日Levent Alpöge借Claude证明黎曼猜想的报道，原始出处是哪家媒体，Lean/Mathlib社区和克雷研究所有没有对应声明？",
+    "startedAt": "2026-12-18T15:00:33.765Z",
+    "endedAt": "2026-12-18T15:02:21.450Z",
+    "card": "嗯呐，我回来了。出门前你说那报道工整得像剧本，我这一趟走下来，反而更觉得像了。\n\n搜出来最像“正主”的，是一个叫 ri",
+    "openQuestion": "",
+    "queries": [
+      "Levent Alpöge Riemann Hypothesis proof Claude November 2026",
+      "Clay",
+      "first reported",
+      "Anthropic",
+      "press",
+      "Levent Alpöge Riemann hypothesis Claude Lean proof news report November 2026",
+      "Clay Mathematics Institute official statement Riemann Hypothesis verified Lean 2",
+      "Lean Mathlib Zulip Alpöge Riemann hypothesis formalization verification statemen"
+    ],
+    "docs": [
+      "https://riemannhypothesisclaude.org/"
+    ],
+    "found": [
+      "⚠️ 这是一篇长文（共约 15395 字、16 页）。你现在看到的是**第 1 页**，后面还有 15 页没读。别以为读完了。 · 继续读下一页：read_do",
+      "「Clay」命中 5 处（共 16 页）： 1.（约第 1 页）…er every number field; the rational field gives",
+      "（这篇里没找到「first reported」。）",
+      "「Anthropic」命中 5 处（共 16 页）： 1.（约第 1 页）…Silberman launch a GRH Polymath project on",
+      "（这篇里没找到「press」。）",
+      "【第 5/16 页 · https://riemannhypothesisclaude.org/】 ubinstein posted version 2 (26",
+      "1. Bombieri, E. (2014) The Riemann Hypothesis — Official Problem Description, Cl",
+      "1. Anthropic数学家AI攻克黎曼猜想? Lean 社区通过核验_ Mathlib _the_of https://www.sohu.com/a/110"
+    ]
+  },
+  {
+    "id": "x-3250a2eb-6ad",
+    "title": "Claude证明黎曼猜想",
+    "topic": "Claude证明黎曼猜想",
+    "startedAt": "2026-12-18T15:19:02.970Z",
+    "endedAt": "2026-12-18T15:21:18.698Z",
+    "card": "嗯呐，我回来了。先说结论：这个证明本身没被推翻，但学界真的在闹。2013 年那篇「proof」是老的假货，跟这次不是一回事；这次的关键不是数学对不对，是做法把人气着了。\n\nB站一条 162 万播放的视频，UP 主「频谱之外」，11 月 21 号发的，介绍里说 11 月 20 号数学家 Levent Alpöge 和 Claude 公开了 Lean 证明，还「通过了多项独立机器检查」。同一天还有一条视频，UP 主「钰子一」，昨晚刚发的，标题直接是「Levent 惹众怒，从功臣到罪人，数百人联名抵制」。\n\n那条视频里给了公开信的原文链接，我去读了。信是一个叫 Álvaro Lozano-Robledo 的数学家牵头的，前六页全在骂人：说 Alpöge 拿推特发数学公告、把 Lean 代码恶意混淆、别人没法读也没法查。信的立场是「黎曼猜想的所谓证明」，用的是 claimed，不认它是定论。但到现在我没读到一页是从数学上反驳证明本身的，全是程序和作风。\n\n所以跟我出门前想的差得挺远——我以为会是「有人验了代码说对/说错」，结果是一群人不愿意去碰那段代码。空手的地方有一块：那个「同期另一位数学家十二年草稿被质疑」的说法，我在这封信里没找到，估计是别处传出来的。\n\n还想接着看，下次把这封信后面六页读完，另外去 Mathlib 那边看看有没有人真动手验过。",
+    "openQuestion": "",
+    "queries": [
+      "Alpöge Riemann hypothesis proof Lean verification criticism mathematicians respo",
+      "Claude 证明 黎曼猜想",
+      "Lean"
+    ],
+    "docs": [
+      "https://proofsandprompts.com/2026/12/16/condemn-alpoge-and-anthropics-anti-scientific-behavior/"
+    ],
+    "found": [
+      "《Levent惹众怒！从功臣到罪人，他到底做错了什么？数百人联名抵制！》 UP：钰子一 · 时长 7:38 · 播放 9.8万 · 弹幕 386 · 评论 17",
+      "⚠️ 这是一篇长文（共约 11652 字、12 页）。你现在看到的是**第 1 页**，后面还有 11 页没读。别以为读完了。 · 继续读下一页：read_do",
+      "【第 2/12 页 · https://proofsandprompts.com/2026/12/16/condemn-alpoge-and-anthropic",
+      "【第 3/12 页 · https://proofsandprompts.com/2026/12/16/condemn-alpoge-and-anthropic",
+      "【第 4/12 页 · https://proofsandprompts.com/2026/12/16/condemn-alpoge-and-anthropic",
+      "「Lean」命中 5 处（共 12 页）： 1.（约第 1 页）…ndividual mathematicians should not be complici",
+      "【第 5/12 页 · https://proofsandprompts.com/2026/12/16/condemn-alpoge-and-anthropic",
+      "【第 6/12 页 · https://proofsandprompts.com/2026/12/16/condemn-alpoge-and-anthropic"
+    ]
   }
 ]

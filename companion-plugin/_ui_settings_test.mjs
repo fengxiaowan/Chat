@@ -1,3 +1,4 @@
+import { assertSafeTestUrl } from './_test_guard.mjs'
 // 设置面板：「身体」默认折叠 + 「它记住的」有没有内容。
 // 跑法：node _ui_settings_test.mjs（需要 playwright-core 与本机 Edge）
 // 只读：/save 与 /chat 都被挡掉，不会改任何数据、不花 token。
@@ -19,6 +20,7 @@ if (!chromium) { console.error('找不到 playwright-core'); process.exit(2) }
 
 const EDGE = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe'
 const URL = 'http://127.0.0.1:8788/liao'
+assertSafeTestUrl(URL)
 
 const pass = []
 const check = (name, ok, extra) => {

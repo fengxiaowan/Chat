@@ -4499,7 +4499,7 @@
       const r = await fetch(BASE + '/notes', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ notes: S.notes, messages: S.history.slice(-20) }),
+        body: JSON.stringify({ threadId: S.threadId, notes: S.notes, messages: S.history.slice(-20) }),
       });
       if (!r.ok) return;
       const d = await r.json();

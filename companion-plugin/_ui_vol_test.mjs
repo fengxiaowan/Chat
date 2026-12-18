@@ -1,3 +1,4 @@
+import { assertSafeTestUrl } from './_test_guard.mjs'
 // 设置面板：「说话音量」滑块 + 试听按钮 + 重下载是否带新响度。
 // 跑法：node _ui_vol_test.mjs（需要 playwright-core 与本机 Edge）
 // 只读：/save /chat /notes 被挡掉，不花 token。
@@ -19,6 +20,7 @@ if (!chromium) { console.error('找不到 playwright-core'); process.exit(2) }
 
 const EDGE = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe'
 const URL = 'http://127.0.0.1:8788/liao'
+assertSafeTestUrl(URL)
 
 const pass = []
 const check = (name, ok, extra) => {

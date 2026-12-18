@@ -1,3 +1,4 @@
+import { assertSafeTestUrl } from './_test_guard.mjs'
 // 「继续」两段确认的回归测试。真开浏览器，真点按钮。
 //
 // 跑法（需要 playwright-core 和本机 Edge/Chrome）：
@@ -29,6 +30,7 @@ if (!chromium) {
 
 const EDGE = process.env.BROWSER_PATH || 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe'
 const URL = process.env.COMPANION_URL || 'http://127.0.0.1:8788/liao'
+assertSafeTestUrl(URL)
 const USER = process.env.COMPANION_USER || 'me'
 const PASS = process.env.COMPANION_PASS || '111'
 

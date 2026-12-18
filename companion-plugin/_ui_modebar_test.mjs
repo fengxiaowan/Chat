@@ -1,3 +1,4 @@
+import { assertSafeTestUrl } from './_test_guard.mjs'
 // 模块栏：隐藏散步纸/象棋 + 拖进拖出「⋯」的回归测试。
 import { pathToFileURL } from 'node:url'
 
@@ -17,6 +18,7 @@ if (!chromium) { console.error('找不到 playwright-core'); process.exit(2) }
 
 const EDGE = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe'
 const URL = 'http://127.0.0.1:8788/liao'
+assertSafeTestUrl(URL)
 
 const pass = []
 const check = (name, ok, extra) => {

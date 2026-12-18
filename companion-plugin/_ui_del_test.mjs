@@ -1,3 +1,4 @@
+import { assertSafeTestUrl } from './_test_guard.mjs'
 // 删除模式下隐藏语音输入按钮：进入隐藏、退出恢复，且删除模式里点背景右下角不触发语音。
 // 跑法：node _ui_del_test.mjs（只读，/save /chat 被挡掉）
 import { pathToFileURL } from 'node:url'
@@ -18,6 +19,7 @@ if (!chromium) { console.error('找不到 playwright-core'); process.exit(2) }
 
 const EDGE = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe'
 const URL = 'http://127.0.0.1:8788/liao'
+assertSafeTestUrl(URL)
 
 const pass = []
 const check = (name, ok, extra) => {

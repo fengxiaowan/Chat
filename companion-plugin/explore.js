@@ -380,15 +380,17 @@ function stepUserPrompt(meta, recentSteps) {
       // 有明确方向时：背景只给最后 1~2 条，并明确“方向优先”。
       // 之前整段塞 8 条，会把模型从「宇宙」拽回刚才的情绪话题，跑题。
       parts.push('【出发前最后几句，仅供你理解语气，不要被它带偏方向】')
+      parts.push('（标注说明：写「你自己之前说」的是你本人说过的话，不是对方说的；写「对方」的才是对方说的。别把你说过的话安到对方头上。）')
       for (const m of meta.chatContext.slice(-2)) {
-        const who = m.role === 'user' ? 'TA' : '我'
+        const who = m.role === 'user' ? '对方' : '你自己之前说'
         parts.push(who + '：' + String(m.content || '').slice(0, 120))
       }
       parts.push('⚠️ 你的方向是上面那句「' + String(meta.direction).slice(0, 60) + '」。如果背景和它无关，完全忽略背景。')
     } else {
       parts.push('【出门前你们在聊】')
+      parts.push('（标注说明：写「你自己之前说」的是你本人说过的话，不是对方说的；写「对方」的才是对方说的。别把你说过的话安到对方头上。）')
       for (const m of meta.chatContext.slice(-8)) {
-        const who = m.role === 'user' ? 'TA' : '我'
+        const who = m.role === 'user' ? '对方' : '你自己之前说'
         parts.push(who + '：' + String(m.content || '').slice(0, 160))
       }
     }
@@ -554,13 +556,13 @@ function reportPrompt(meta, journal, reason) {
   const trips = readTrips(meta.id).slice(-6)
   const historyLines = []
   for (const t of trips) {
-    if (t.card) historyLines.push('· 上一趟（' + String(t.startedAt || '').slice(5, 10) + '）我讲过：' + String(t.card).slice(0, 160).replace(/\n+/g, ' '))
+    if (t.card) historyLines.push('· 上一趟（' + String(t.startedAt || '').slice(5, 10) + '）你自己讲过：' + String(t.card).slice(0, 160).replace(/\n+/g, ' '))
   }
   return [
     (inner ? '你刚安静地想了一阵（' + why + '）。' : '你刚结束一次探索（' + why + '）。'),
     meta.direction ? '方向：' + meta.direction : '方向：你自己选的。',
     '',
-    (inner ? '回想时的记录：' : '路上的记录：'),
+    (inner ? '回想时的记录（都是你自己当时的念头）：' : '路上的记录（都是你自己当时的念头）：'),
     tail || '（几乎没有记录）',
     '',
     ...(historyLines.length
@@ -568,11 +570,14 @@ function reportPrompt(meta, journal, reason) {
       : []),
     // 带上出门前在聊什么，回来才能接上话，而不是凭空讲一段。
     ...(Array.isArray(meta.chatContext) && meta.chatContext.length
-      ? ['', (inner ? '刚才你们在聊：' : '出门前你们在聊：'), ...meta.chatContext.slice(-6).map((m) => (m.role === 'user' ? 'TA：' : '我：') + String(m.content || '').slice(0, 120)), '']
+      ? ['', (inner ? '刚才你们在聊' : '出门前你们在聊') + '（写「你自己之前说」的是你说过的话，不是对方说的；写「对方」的才是他说的。别把你说过的话说成是他说的）：', ...meta.chatContext.slice(-6).map((m) => (m.role === 'user' ? '对方' : '你自己之前说') + '：' + String(m.content || '').slice(0, 120)), '']
       : ['']),
     (inner
       ? '请像想起一桩旧事、随口讲给亲近的人听，不要写报告、不要列 1234。'
       : '请像散步回来随口讲给亲近的人听，不要写报告、不要列 1234。'),
+    '【先把结论说清楚】第一段就回答这次要弄明白的那件事：结论是什么、查到了没有、是谁说的/哪家媒体/哪个官网。别一上来先比喻、铺垫或说「像正主」「像剧本」这种含糊的话；要评价就直说依据。',
+    '【查到和没查到的分开】查到的给出关键事实：谁、什么时间、哪个来源（站点/媒体名，有链接就带上）、现在是什么状态；没查到的就直接说没查到，不要用猜测填空，也不要拿聚合站的二手说法当原始出处。',
+    '【说人话，别绕】短句、直白；少用比喻和文学化形容。讲完事实再带一两句你自己的感觉就够了，别让感觉盖过事实。',
     '要接着出门前那段话讲——让听的人感觉是「你刚才说的那事，我去看了看」，而不是突然开一个新话题。',
     '【分段的写法】分成 3~5 个自然段，每段之间空一行。每段讲一小块，2~3 句就换段。',
     '不要写成一大坨，那样在手机上既难读、念出来也容易断。',
@@ -684,7 +689,7 @@ export async function runExplore(meta, opts) {
             temperature: 0.8,
             // 每一步都在做真正的判断（该往哪走、这段材料说明什么），推理档位给够，
             // 否则弱档下她会乱搜、误判读没读完、总结也干巴。
-            maxTokens: 700,
+            maxTokens: 1200,
             reasoningEffort: 'medium',
           })
         } catch (e) {
@@ -883,8 +888,8 @@ export async function runExplore(meta, opts) {
           || '你刚散步回来，正在跟亲近的人讲这趟路上看到了什么。口语，简短，不要报告体。',
         messages: [{ role: 'user', content: [{ type: 'text', text: reportPrompt(meta, journal, reason) }] }],
         temperature: attempt === 0 ? 0.8 : 0.6,
-        maxTokens: 800,
-        reasoningEffort: 'medium',
+        maxTokens: 2000,
+        reasoningEffort: 'low',
       })
       const text = String(out.text || '').trim()
       meta.used.reportTokens += estimateTokens(text)
@@ -1020,7 +1025,7 @@ export async function reportFromJournal(meta, { llmStream, provider, model, pers
         || '你刚散步回来，正在跟亲近的人讲这趟路上看到了什么。口语，简短，不要报告体。',
       messages: [{ role: 'user', content: [{ type: 'text', text: reportPrompt(meta, journal, meta.reason || 'crash') }] }],
       temperature: 0.8,
-      maxTokens: 500,
+      maxTokens: 1200,
       reasoningEffort: 'low',
     })
     meta.card = { text: String(out.text || '').trim(), reason: meta.reason || 'crash' }

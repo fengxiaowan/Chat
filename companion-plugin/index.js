@@ -12,9 +12,9 @@ import {
 } from 'node:fs'
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve, sep } from 'node:path'
 import {
   createSession, readSession, readJournal, listSessions, readQuestions,
   runExplore, reportFromJournal, recoverInterrupted, DEFAULT_BUDGET, saveSession, readTrips,
@@ -22,6 +22,7 @@ import {
 } from './explore.js'
 import { TOOLS as EXPLORE_TOOLS, savePastedDoc } from './explore-tools.js'
 import * as THREAD_STORE from './thread-store.js'
+import { isTestMessage, mergeAutoNotes } from './notes-merge.js'
 import * as DOC_STORE from './doc-store.js'
 import * as SHELF_STORE from './shelf-store.js'
 import { createBodySync, buildDirectiveFragment, parseDirectives, gestureFromText, standFromText, modeFromText, MODES, MAINTAINED_MODES, EXPRESSIONS, GESTURES } from './body-sync.js'
@@ -40,8 +41,12 @@ const read = (name) => readFileSync(new URL(name, ROOT), 'utf8')
 
 const BASE = '/liao'
 
-const DATA_URL = new URL('./data/', import.meta.url)
-const THREADS_URL = new URL('./threads/', DATA_URL)
+// 测试实例可以用 COMPANION_DATA_DIR 指到临时目录，物理隔离真实聊天/记忆数据
+const DATA_DIR = process.env.COMPANION_DATA_DIR
+  ? resolve(process.env.COMPANION_DATA_DIR)
+  : fileURLToPath(new URL('./data/', import.meta.url))
+const DATA_URL = pathToFileURL(DATA_DIR.endsWith(sep) ? DATA_DIR : DATA_DIR + sep)
+const THREADS_URL = new URL('threads/', DATA_URL)
 const THREADS_DIR = fileURLToPath(THREADS_URL)
 const CURRENT_URL = new URL('current.json', DATA_URL)
 const MEMORY_URL = new URL('./memory/', DATA_URL)
@@ -1134,9 +1139,9 @@ function normMessages(list) {
     .slice(-MAX_STORED_MESSAGES)
 }
 
-// 过滤游戏心声，用于记忆/事件卡，避免棋局细节污染长期记忆；聊天短期上下文保留
+// 过滤游戏心声和测试消息，用于记忆/事件卡，避免棋局细节、测试内容污染长期记忆；聊天短期上下文保留
 function normRealMessages(list) {
-  return normMessages(list).filter((m) => !(m && m.meta && m.meta.game))
+  return normMessages(list).filter((m) => !(m && m.meta && m.meta.game) && !isTestMessage(m))
 }
 
 function mergeByKey(existing, incoming) {
@@ -3139,9 +3144,71 @@ function bigrams(s) {
   return set
 }
 
+// 泛词：日常里天天出现，命中不代表「在聊那件旧事」（聊外卖晚到 ≠ 聊几天前的炸鸡）。
+// 它们不作为召回触发词；bigram 兜底也要先把泛词和虚词剔掉，否则一个「因为」「可以」就能翻旧账。
+const RECALL_GENERIC_KWS = new Set([
+  '外卖', '美团', '饿了么', '快递', '下雨', '天气', '晴天', '吃饭', '早饭', '午饭', '晚饭', '夜宵', '零食',
+  '睡觉', '起床', '熬夜', '手机', '电脑', '游戏', '视频', '电影', '音乐', '上班', '加班', '工作', '学习',
+  '聊天', '心情', '开心', '难过', '余额', '红包', '优惠券', '付款', '出门', '回家', '散步', '买东西', '购物', '朋友',
+])
+
+const RECALL_STOP_WORDS = [
+  '因为', '所以', '但是', '不过', '然后', '而且', '如果', '虽然', '还是', '或者', '可能', '也许', '大概', '差不多',
+  '可以', '能够', '应该', '必须', '需要', '想要', '觉得', '感觉', '知道', '认为', '发现', '其实', '真的', '确实',
+  '肯定', '一定', '就是', '不是', '没有', '自己', '什么', '怎么', '为什么', '这样', '那样', '这么', '那么', '时候',
+  '现在', '今天', '昨天', '明天', '一下', '一点', '一些', '很多', '非常', '特别', '比较', '完全', '根本', '简直',
+  '居然', '竟然', '当然', '已经', '曾经', '正在', '将要', '终于', '到底', '究竟', '几乎', '直接', '下次', '上次',
+  '好的', '时间', '东西', '事情', '问题', '地方', '以后', '之前', '刚刚', '刚才', '比如', '还有', '只是', '一样',
+  '出来', '起来', '过来', '过去', '一起', '一直', '总是', '老是', '经常', '有时', '偶尔', '马上', '立刻', '一个',
+  '这个', '那个', '我的', '你的', '他们', '我们', '你们', '它们', '别人', '大家', '有点', '有些', '不了', '不会',
+  '不能', '不要', '不用', '不行', '不对', '不好', '是不是', '能不能', '要不要', '会不会', '有没有', '对不对', '好不好', '行不行',
+]
+
+let _recallStopRe = null
+function recallStopRe() {
+  if (!_recallStopRe) {
+    const words = [...new Set([...RECALL_GENERIC_KWS, ...RECALL_STOP_WORDS])]
+      .filter((w) => w && w.length >= 2)
+      .sort((a, b) => b.length - a.length)
+    _recallStopRe = new RegExp(words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), 'g')
+  }
+  return _recallStopRe
+}
+
+function contentBigrams(s) {
+  const set = new Set()
+  for (const part of String(s || '').split(recallStopRe())) for (const b of bigrams(part)) set.add(b)
+  return set
+}
+
+// 事件卡是「当时那一刻」的快照：「准备尝尝好不好吃」这种待续状态，后面有了结果
+// （「尝了，踩雷，不再点」）时，旧卡若被单独召回，模型会以为事情还没下文、回头再问一遍
+// （2026-12-19 炸鸡那次）。召回时把这类待续旧卡替换成同关键词里更新的结果卡。
+const PENDING_EPISODE_RE = /(准备|打算|想试|想尝|要试|要尝|一会儿?尝|回头(?:再)?(?:尝|试|吃|看)|待会(?:儿)?(?:尝|试)|还没(?:尝|试|吃|看))/
+
+function supersedePendingEpisodes(picked, allEpisodes) {
+  const out = []
+  for (const e of picked) {
+    if (!PENDING_EPISODE_RE.test(String(e.theme || '') + String(e.content || ''))) { out.push(e); continue }
+    const kws = (e.keywords || []).map((k) => String(k).trim()).filter((k) => k.length >= 2)
+    let newer = null
+    for (const f of allEpisodes || []) {
+      if (!f || f.id === e.id) continue
+      if (!f.ts || !e.ts || new Date(f.ts).getTime() <= new Date(e.ts).getTime()) continue
+      if (PENDING_EPISODE_RE.test(String(f.theme || '') + String(f.content || ''))) continue
+      if (!(f.keywords || []).some((k) => kws.includes(String(k).trim()))) continue
+      if (!newer || new Date(f.ts).getTime() > new Date(newer.ts).getTime()) newer = f
+    }
+    out.push(newer || e)
+  }
+  // 去重（替换后可能和新召回的卡重复）
+  const seen = new Set()
+  return out.filter((e) => { const k = e.id || (e.theme + '|' + e.ts); if (seen.has(k)) return false; seen.add(k); return true })
+}
+
 function recallEpisodes(query, mem) {
   if (!query || !String(query).trim()) return []
-  const q = bigrams(query)
+  const q = contentBigrams(query)
   const ql = String(query).toLowerCase()
   const scored = []
   // L1 近期事件 + L2 周归纳 + L3 月印象，一起搜
@@ -3156,25 +3223,29 @@ function recallEpisodes(query, mem) {
     const ageDays = e.ts ? Math.max(0, (Date.now() - new Date(e.ts).getTime()) / 86400000) : 365
     const decay = Math.max(0, 1 - ageDays / RECALL_DECAY_DAYS)
     // 1) 关键词命中：强信号（解决「推箱子」→「沉星之序」这类无共同字的情况）
+    //    泛词（外卖、美团、下雨…）不算命中，避免聊日常被拽回几天前不相干的旧事。
     let kwHit = 0
     for (const kw of e.keywords || []) {
-      const k = String(kw).toLowerCase()
-      if (k && (ql.includes(k) || k.includes(ql))) kwHit++
+      const k = String(kw).toLowerCase().trim()
+      if (!k || RECALL_GENERIC_KWS.has(k)) continue
+      if (ql.includes(k) || (k.length >= 3 && k.includes(ql))) kwHit++
     }
     let score = 0
     if (kwHit > 0) {
       score = 0.8 + 0.06 * Math.min(kwHit, 3) + decay * 0.1
-    } else if (q.size) {
-      // 2) bigram 重叠：弱信号兜底
-      const t = bigrams((e.theme || '') + ' ' + (e.content || ''))
+    } else if (q.size >= 6) {
+      // 2) bigram 重叠：弱信号兜底。先剔掉泛词/虚词，且要命中足够多才算数，
+      //    否则一句日常里的「因为」「可以」「比较」就能把一堆旧事翻出来。
+      const t = contentBigrams((e.theme || '') + ' ' + (e.content || ''))
       let hit = 0
       if (t.size) for (const b of q) if (t.has(b)) hit++
-      if (hit > 0) score = (hit / q.size) * 0.75 + decay * 0.25
+      if (hit >= 3 && hit / q.size >= 0.12) score = (hit / q.size) * 0.75 + decay * 0.25
     }
     if (score >= RECALL_THRESHOLD) scored.push({ e, score, kind: item.kind })
   }
   scored.sort((a, b) => b.score - a.score)
-  return scored.slice(0, RECALL_K).map((s) => s.e)
+  const picked = supersedePendingEpisodes(scored.slice(0, RECALL_K).map((s) => s.e), mem.episodes || [])
+  return picked
 }
 
 // 「否定记忆」卡：内容声称「没说过/不记得/未说明」的记忆，会教模型否定真实发生过的旧事。
@@ -4268,6 +4339,13 @@ async function handlePost(ctx, name, req, res) {
   if (!checkAuth(req.headers)) {
     res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="companion"', 'content-type': 'text/plain; charset=utf-8' })
     res.end('Unauthorized')
+    return
+  }
+  // 带测试标记的写入请求只能落在临时数据目录（COMPANION_DATA_DIR）里；
+  // 跑在真实 data/ 上的实例一律拒绝，防止测试/AI 联调污染真实聊天和记忆。
+  if (headerValue(req.headers, 'x-companion-test') === '1' && !process.env.COMPANION_DATA_DIR) {
+    res.writeHead(403, { 'content-type': 'application/json; charset=utf-8' })
+    res.end(JSON.stringify({ ok: false, error: 'test request refused: real data dir is protected' }))
     return
   }
   if (name === 'explore-start') return exploreStart(ctx, req, res)
@@ -5682,7 +5760,11 @@ async function notes(ctx, req, res) {
   } catch {
     return sendJson(res, 400, { error: 'bad json' })
   }
-  const memory = cleanNotes(body && body.notes)
+  const threadId = body && body.threadId ? safeId(body.threadId) : ''
+  const th = threadId ? readThread(threadId) : null
+  // 服务端线程里的 notes 才是权威旧记忆（客户端传来的 notes 可能是旧的或被改坏的）；
+  // 旧客户端没带 threadId 时才回退到请求体。
+  const memory = cleanNotes(th && th.notes ? th.notes : (body && body.notes))
   const history = normRealMessages(body && body.messages).slice(-20)
 
   if (history.length < 2) return sendJson(res, 200, { notes: memory, updated: false })
@@ -5728,7 +5810,13 @@ async function notes(ctx, req, res) {
     const next = cleanNotes(parseJson(text))
     const anyItem = FIELDS.some((f) => (next[f] || []).length)
     if (!anyItem) return sendJson(res, 200, { notes: memory, updated: false, reason: 'empty' })
-    return sendJson(res, 200, { notes: next, updated: true })
+    // 自动提取只做「保守新增」：旧记忆全部保留、不删；候选条目必须在最近 user 消息里有依据；
+    // 每类满了不再加。模型整份返回只当候选，不再直接覆盖。
+    const merged = mergeAutoNotes(memory, next, history)
+    if (!merged.added.length) {
+      return sendJson(res, 200, { notes: memory, updated: false, reason: 'no-new-grounded', rejected: merged.rejected })
+    }
+    return sendJson(res, 200, { notes: merged.notes, updated: true, added: merged.added })
   } catch (error) {
     return sendJson(res, 200, {
       notes: memory,

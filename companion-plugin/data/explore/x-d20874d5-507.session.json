@@ -1,0 +1,76 @@
+{
+  "id": "x-d20874d5-507",
+  "title": "2026年11月20日Levent Alpöge借Claude证明黎曼猜想的报道",
+  "direction": "2026年11月20日Levent Alpöge借Claude证明黎曼猜想的报道，原始出处是哪家媒体，Lean/Mathlib社区和克雷研究所有没有对应声明？",
+  "mode": "web",
+  "test": false,
+  "status": "done",
+  "startedAt": "2026-12-18T15:00:33.765Z",
+  "endedAt": "2026-12-18T15:02:21.449Z",
+  "reason": "budget",
+  "budget": {
+    "exploreTokens": 60000,
+    "reportTokens": 5000,
+    "maxSteps": 18,
+    "maxMs": 600000
+  },
+  "used": {
+    "exploreTokens": 60917,
+    "reportTokens": 41,
+    "steps": 10
+  },
+  "chatContext": [
+    {
+      "role": "assistant",
+      "content": "Lean 的形式化数学库 Mathlib 全是人一行一行写出来的"
+    },
+    {
+      "role": "assistant",
+      "content": "现在也就一两百万行的量级"
+    },
+    {
+      "role": "assistant",
+      "content": "一个大证明写出来比整个库还大好几倍，不是绝对没可能，但太不正常了"
+    },
+    {
+      "role": "assistant",
+      "content": "还有梅纳德那句「98% 到 99% 的把握」"
+    },
+    {
+      "role": "assistant",
+      "content": "形式化核验是二值的——过了就是过了，机器不会给你一个百分比"
+    },
+    {
+      "role": "assistant",
+      "content": "一个菲尔兹奖得主不会用这种措辞，「有把握」是没看过代码的人才这么讲话"
+    },
+    {
+      "role": "assistant",
+      "content": "然后是那个「同期另一位数学家耗时 12 年、没用 AI 的证明草稿被发现有疑点」——这个对照工整得像剧本"
+    },
+    {
+      "role": "assistant",
+      "content": "一个 AI 一夜之间挑了人类十二年的活，还顺手踩了一脚新闻很少这么会长所以我看完第一反应是：这要么是没人验证过的二手转述，要么干脆是拿 AI 生成的假消息现在这种东西传得比真相快多了你是从哪看到的？原链接给我，瞅瞅是谁发的"
+    },
+    {
+      "role": "user",
+      "content": "这个是你家会上网的DeepSeek总结了网上的资料说的，跟你用的是同一个大模型，而且新闻说的也确有其事，嗯，这样吧，你自己去探索一下"
+    },
+    {
+      "role": "assistant",
+      "content": "（她想去探索：2026年11月20日Levent Alpöge借Claude证明黎曼猜想的报道，原始出处是哪家媒体，Lean/Mathlib社区和克雷研究所有没有对应声明？）"
+    }
+  ],
+  "docRefs": [],
+  "card": {
+    "text": "嗯呐，我回来了。出门前你说那报道工整得像剧本，我这一趟走下来，反而更觉得像了。\n\n搜出来最像“正主”的，是一个叫 ri",
+    "reason": "budget",
+    "parts": [
+      "嗯呐，我回来了。出门前你说那报道工整得像剧本，我这一趟走下来，反而更觉得像了。",
+      "搜出来最像“正主”的，是一个叫 ri"
+    ]
+  },
+  "stepBudget": 18,
+  "durationMs": 107680,
+  "openQuestion": ""
+}

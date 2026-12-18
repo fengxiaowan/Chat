@@ -170,6 +170,9 @@ async function* relayStream(options) {
       if (!data || data === '[DONE]') {
         if (data === '[DONE]') {
           if (!sawText) logLine('relay-empty', `model=${body.model} finish=${finishReason}`)
+          if (finishReason === 'length') logLine('relay-truncated', `model=${body.model} finish=length`)
+          // 把真实结束原因交给上层：index.js 据此判断「被长度上限截断」并自动续写
+          yield { type: 'finish', reason: { kind: finishReason === 'length' ? 'length' : 'stop' } }
           return
         }
         continue
@@ -202,6 +205,8 @@ async function* relayStream(options) {
     }
   }
   if (!sawText) logLine('relay-empty', `model=${body.model} finish=${finishReason}`)
+  if (finishReason === 'length') logLine('relay-truncated', `model=${body.model} finish=length`)
+  yield { type: 'finish', reason: { kind: finishReason === 'length' ? 'length' : 'stop' } }
 }
 
 // ---------- 模拟 webServer ----------

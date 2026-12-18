@@ -560,6 +560,10 @@ async function memoWrite(ctx, req, res) {
     }
     const written = text.replace(/^["'「」\s]+|["'「」\s]+$/g, '').trim().slice(0, 4000)
     if (!written) return sendJson(res, 200, { written: '' })
+    // 兜底：中继偶尔会把请求处理坏（返回代码助手的默认模板话），这类内容不能落到便签上
+    if (/请说明具体任务|贴出代码|报错信息|先看懂上下文|改完给出验证结果|请提供(?:具体|相关|更多)?的?(?:任务|代码|报错)/.test(written)) {
+      return sendJson(res, 200, { written: '', dropped: true })
+    }
     const merged = currentText ? currentText.replace(/\s+$/, '') + '\n\n' + written : written
     const events2 = events.concat([{ author: 'assistant', text: written, edited: false, at: new Date().toISOString() }]).slice(-200)
     const memo = {
@@ -5073,11 +5077,12 @@ async function chat(ctx, req, res) {
         if (shelf && wantsReading && shelf.unit && Array.isArray(shelf.unit.images)) {
           for (const u of shelf.unit.images.slice(0, 6)) userContent.push({ type: 'image_url', image_url: { url: u } })
         }
+        const chatMessages = [{ role: 'user', content: userContent }]
         const options = {
           provider,
           model,
           system: sysText,
-          messages: [{ role: 'user', content: userContent }],
+          messages: chatMessages,
           temperature: cfg.temperature,
           maxTokens: cfg.maxTokens,
           reasoningEffort: cfg.reasoningEffort,
@@ -5086,14 +5091,38 @@ async function chat(ctx, req, res) {
           cacheAnchor: true,
           signal: abort.signal,
         }
-        for await (const chunk of ctx.llm.stream(options)) {
-          lastActivity = Date.now()
-          if (isText(chunk)) {
-            const piece = cleaner ? cleaner.push(chunk.text) : chunk.text
-            if (piece) for (const b of splitter.push(piece)) emit(b)
-          } else if (chunk && chunk.type === 'finish' && chunk.reason && chunk.reason.kind === 'error') {
-            sse(res, { type: 'error', message: friendlyError((chunk.reason.failure && chunk.reason.failure.message) || '模型出错了') })
+        // 被 max_tokens 截断（finish=length）时自动接着要，不让她只发半截。
+        // 最多续 2 次；总字数给一个弹性上限，避免异常情况下无限要。
+        let rawAll = ''
+        let continueCount = 0
+        for (;;) {
+          let finishKind = ''
+          for await (const chunk of ctx.llm.stream(options)) {
+            lastActivity = Date.now()
+            if (isText(chunk)) {
+              rawAll += chunk.text
+              const piece = cleaner ? cleaner.push(chunk.text) : chunk.text
+              if (piece) for (const b of splitter.push(piece)) emit(b)
+            } else if (chunk && chunk.type === 'finish' && chunk.reason) {
+              if (chunk.reason.kind === 'error') {
+                sse(res, { type: 'error', message: friendlyError((chunk.reason.failure && chunk.reason.failure.message) || '模型出错了') })
+              } else {
+                finishKind = String(chunk.reason.kind || '')
+              }
+            }
           }
+          if (finishKind === 'length' && continueCount < 2 && rawAll.length < 2400) {
+            continueCount += 1
+            console.log(`[chat] 被长度上限截断，自动续写 ${continueCount}/2（已输出 ${rawAll.length} 字）`)
+            chatMessages.push({ role: 'assistant', content: rawAll })
+            chatMessages.push({
+              role: 'user',
+              content: [{ type: 'text', text: '（你刚才那段话说到一半被长度截断了。请紧接着最后那句继续往下说，不要重复已经说过的内容，不要重新开头，不要加任何前缀说明。）' }],
+            })
+            sse(res, { type: 'thinking' })
+            continue
+          }
+          break
         }
         if (cleaner) { const rest = cleaner.finish(); if (rest) for (const b of splitter.push(rest)) emit(b) }
         for (const b of splitter.flush()) emit(b)

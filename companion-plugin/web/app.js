@@ -1470,7 +1470,6 @@
     list: [],
     currentId: '',
     authors: [],
-    pendingWrite: '',
     saveTimer: null,
     reqSeq: 0,
   };
@@ -4201,9 +4200,6 @@
     if (!S.title) S.title = titleOf(S.history);
     scheduleSave(300);
     updateUsage();
-    // 用户让她把讨论结果写上去：聊天照常回复，之后自动触发写便签
-    const askWrite = /写(?:上去|进|到|在)(?:便签|纸上?)?|写到纸上|写上去|记(?:下来|到)(?:便签|纸上?)?|落到(?:便签|纸上?)?/.test(text);
-    if (askWrite && M.currentId) M.pendingWrite = text;
     // 记下这一轮从哪条开始：重生成时要把这之后她说的删掉
     T.round = {
       userTs: S.history[S.history.length - 1].ts,
@@ -4397,12 +4393,6 @@
       if (got > 0 && gen === S.gen && !(opts && opts.regen)) {
         S.notesTick = (S.notesTick || 0) + 1;
         if (S.notesTick % 5 === 0) updateNotes();
-      }
-      // 用户让她把讨论结果写上去：聊天回复结束后自动落纸
-      if (!isRetry && gen === S.gen && M.pendingWrite && M.currentId) {
-        const instr = M.pendingWrite;
-        M.pendingWrite = '';
-        askMemoWrite(instr);
       }
     }
   }

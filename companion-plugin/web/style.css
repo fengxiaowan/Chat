@@ -1655,3 +1655,22 @@ footer {
   .compass-stage { width: min(230px, 60%); }
   .compass-result { font-size: 20px; }
 }
+
+/* 设置面板 · 积分看板 */
+.credit-main { font-size: 13px; line-height: 1.6; color: #444; }
+.credit-big { display: flex; align-items: baseline; gap: 6px; }
+.credit-big b { font-size: 24px; color: #2b2b2b; font-weight: 600; }
+.credit-big span { font-size: 12px; color: #888; }
+.credit-sub { color: #888; font-size: 12px; line-height: 1.6; }
+.credit-rounds { margin-top: 6px; font-size: 12px; color: #555; max-height: 170px; overflow: auto; }
+.credit-rounds > div { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; border-bottom: 1px dashed rgba(0,0,0,.06); }
+.credit-row { display: flex; gap: 6px; align-items: center; margin-top: 8px; }
+.credit-row input { flex: 1; min-width: 0; padding: 5px 7px; font-size: 12px; border: 1px solid #e0e0e0; border-radius: 6px; background: #fff; }
+.credit-row .mini { margin-left: 0; }
+.credit-alert { margin-top: 4px; min-height: 0; }
+.credit-alert.credit-alert-on { color: #c0392b; font-weight: 600; }
+.credit-th-label { font-size: 12px; color: #666; white-space: nowrap; }
+.credit-token-hint { margin: 8px 0 3px; }
+.credit-code { display: block; padding: 5px 7px; font-size: 12px; font-family: Consolas, Menlo, monospace; background: #f5f3f0; border: 1px solid #e6e0d8; border-radius: 6px; color: #3a3a3a; user-select: all; cursor: text; word-break: break-all; }
+.gpt-effort { margin: 4px 0 6px 18px; padding-left: 8px; border-left: 2px solid #e8dccf; }
+.gpt-effort-label { display: block; font-size: 12px; color: #888; margin-bottom: 2px; }

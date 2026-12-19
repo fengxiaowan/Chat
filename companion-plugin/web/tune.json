@@ -10,6 +10,7 @@
   "maxTokens": 1500,
   "temperature": 1,
   "reasoningEffort": "high",
+  "gptReasoningEffort": "low",
   "historyTurns": 30,
   "extractModel": "deepseek-flash",
   "bubbleSoft": 30,

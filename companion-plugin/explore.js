@@ -652,6 +652,9 @@ function splitReportToParts(text) {
  */
 export async function runExplore(meta, opts) {
   const { llmStream, deps, onEvent = () => {}, provider, model, persona } = opts
+  // 最后汇报可以单独指定模型（GPT 模式下步骤走 pro，汇报回到 GPT 整合说话）
+  const reportProvider = opts.reportProvider || provider
+  const reportModel = opts.reportModel || model
   const toolsDesc = deps.toolsDesc
   const mode = meta.mode === 'inner' ? 'inner' : 'web'
   const startedAt = Date.now()
@@ -881,7 +884,7 @@ export async function runExplore(meta, opts) {
   for (let attempt = 0; attempt < 2 && !card; attempt++) {
     try {
       const out = await collect(llmStream, {
-        provider, model,
+        provider: reportProvider, model: reportModel,
         // 优先用她本人的完整人格 prompt（由 index.js 注入），这样回来的口吻和平时聊天一致；
         // 拿不到 persona 才退回这句通用兜底。
         system: (typeof persona === 'function' ? persona() : '')

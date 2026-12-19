@@ -86,6 +86,7 @@
     title: '',
     limit: 26,
     model: '',
+    gptReasoningEffort: 'medium',
     gen: 0,
     queue: [],
     idx: 0,
@@ -4237,8 +4238,8 @@
     let idleTimer = null;
     let shownError = false;
     // 服务端每 2 秒会发心跳；但手机走蜂窝/Tailscale 时抖动大、心跳可能被缓冲推迟，
-    // 所以「静默」判定放宽到 90 秒（和后端 stall 一致），只要收到过任意字节就重置。
-    const timeoutMs = 90000;
+    // 所以「静默」判定比后端 stall（40 秒）稍宽一点，留到 45 秒，只要收到过任意字节就重置。
+    const timeoutMs = 45000;
     const armIdle = () => {
       clearTimeout(idleTimer);
       idleTimer = setTimeout(() => {
@@ -5515,6 +5516,7 @@
     renderEpisodes();
     renderFacts();
     panel.classList.add('open');
+    try { loadCredit(false); } catch {}
   });
   panel.addEventListener('click', (e) => { if (e.target === panel) panel.classList.remove('open'); });
   $('save').addEventListener('click', () => panel.classList.remove('open'));
@@ -5538,6 +5540,102 @@
   bindFoldToggle('facts-toggle', 'facts-body');
   bindFoldToggle('body-toggle', 'body-body');
   bindFoldToggle('model-toggle', 'model-body');
+  bindFoldToggle('credit-toggle', 'credit-body');
+
+  // ---------- 积分看板：设置里随时看剩余积分 + 阈值提醒（只读，不消耗模型积分） ----------
+  function creditHint(t) {
+    const p = document.createElement('p');
+    p.className = 'hint'; p.style.margin = '0'; p.textContent = t;
+    return p;
+  }
+  function renderCredit(d) {
+    const main = $('credit-main'), tag = $('credit-tag'), alertEl = $('credit-alert');
+    if (!main) return;
+    const b = d.balance || {};
+    main.textContent = '';
+    if (b.error === 'no_token') {
+      main.appendChild(creditHint('还没有令牌：把网页里的 airrelay_token 粘到下面保存。'));
+      if (tag) tag.textContent = '—';
+    } else if (b.error === 'token_expired') {
+      main.appendChild(creditHint('令牌过期了（有效期约 24 小时）：重新从网页复制 airrelay_token 粘到下面保存。'));
+      if (tag) tag.textContent = '过期';
+    } else if (b.error) {
+      main.appendChild(creditHint('余额读取失败：' + b.error));
+      if (tag) tag.textContent = '—';
+    } else {
+      if (tag) tag.textContent = Number(b.remaining).toFixed(0);
+      const big = document.createElement('div'); big.className = 'credit-big';
+      const bEl = document.createElement('b'); bEl.textContent = Number(b.remaining).toFixed(2);
+      const sEl = document.createElement('span'); sEl.textContent = '剩余积分';
+      big.append(bEl, sEl); main.appendChild(big);
+      const sub = document.createElement('div'); sub.className = 'credit-sub';
+      sub.textContent = [
+        b.name,
+        '已用 ' + Number(b.used || 0).toFixed(2) + ' / ' + Number(b.limit || 0),
+        b.resetAt ? '下次重置 ' + new Date(b.resetAt).toLocaleString() : '',
+      ].filter(Boolean).join(' · ');
+      main.appendChild(sub);
+    }
+    const a = d.alert || {};
+    if (alertEl) {
+      alertEl.textContent = '';
+      alertEl.classList.toggle('credit-alert-on', !!a.below);
+      if (a.below) {
+        alertEl.textContent = '⚠ 剩余积分已低于阈值 ' + a.threshold + (a.alerted ? '，已发出提醒' : '（之前已提醒过）');
+      } else if (Number(a.threshold) > 0) {
+        alertEl.textContent = '当前高于提醒阈值 ' + a.threshold + '，低于时会提醒';
+      } else {
+        alertEl.textContent = '提醒已关闭（阈值 0）';
+      }
+    }
+    const thInp = $('credit-threshold');
+    if (thInp && document.activeElement !== thInp && d.threshold != null) thInp.value = d.threshold;
+  }
+  async function loadCredit(force) {
+    try {
+      const r = await fetch(BASE + '/credit' + (force ? '?force=1' : ''));
+      if (!r.ok) throw new Error('http ' + r.status);
+      renderCredit(await r.json());
+    } catch (e) {
+      const main = $('credit-main');
+      if (main) main.textContent = '积分读取失败';
+    }
+  }
+  const creditRefreshBtn = $('credit-refresh');
+  if (creditRefreshBtn) creditRefreshBtn.addEventListener('click', () => loadCredit(true));
+  const creditTokenSave = $('credit-token-save');
+  if (creditTokenSave) creditTokenSave.addEventListener('click', async () => {
+    const inp = $('credit-token');
+    const tok = String((inp && inp.value) || '').trim();
+    if (!tok) return;
+    try {
+      const r = await fetch(BASE + '/credit-token', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: tok }),
+      });
+      if (r.ok) { if (inp) inp.value = ''; await loadCredit(true); }
+    } catch {}
+  });
+  const creditThresholdSave = $('credit-threshold-save');
+  if (creditThresholdSave) creditThresholdSave.addEventListener('click', async () => {
+    const inp = $('credit-threshold');
+    const v = Number(String((inp && inp.value) || '').trim());
+    if (!Number.isFinite(v) || v < 0) return;
+    try {
+      const r = await fetch(BASE + '/credit-threshold', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ threshold: v }),
+      });
+      if (r.ok) { renderCredit(await r.json()); if (inp) inp.blur(); }
+    } catch {}
+  });
+  const creditToggle = $('credit-toggle');
+  if (creditToggle) creditToggle.addEventListener('click', () => {
+    setTimeout(() => { const cb = $('credit-body'); if (cb && !cb.hidden) loadCredit(false); }, 0);
+  });
+  // 设置面板开着且积分区展开时每 15 秒刷一次（只查网页接口，不消耗积分）
+  setInterval(() => {
+    const cb = $('credit-body');
+    if (panel.classList.contains('open') && cb && !cb.hidden) loadCredit(false);
+  }, 15000);
 
   // 模型切换（小咪=pro / 小小咪=flash / 小雪糕=gpt）：服务端 mapModel 按当前通道映射成该通道的模型
   const modelRadios = document.querySelectorAll('input[name="model"]');
@@ -5567,6 +5665,10 @@
   }
   function syncModelUI() {
     modelRadios.forEach((el) => { el.checked = (el.value === S.model); });
+    const isGpt = S.model === 'gpt-6.3-astra';
+    const effortBox = $('gpt-effort-box');
+    if (effortBox) effortBox.hidden = !isGpt;
+    document.querySelectorAll('input[name="gpt-effort"]').forEach((el) => { el.checked = (el.value === S.gptReasoningEffort); });
     if (modelTag) modelTag.textContent = modelWho(S.model);
     if (whoEl) {
       whoEl.textContent = modelWho(S.model);
@@ -5601,6 +5703,26 @@
     el.addEventListener('change', async () => {
       if (!el.checked) return;
       await switchModel(el.value);
+    });
+  });
+  // 小雪糕的思考档位（只对 GPT 生效，pro/flash 不受影响）
+  document.querySelectorAll('input[name="gpt-effort"]').forEach((el) => {
+    el.addEventListener('change', async () => {
+      if (!el.checked) return;
+      const v = el.value;
+      try {
+        const r = await fetch(BASE + '/tune', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ gptReasoningEffort: v }),
+        });
+        if (!r.ok) throw new Error('http ' + r.status);
+        S.gptReasoningEffort = v;
+        setStatus('小雪糕档位：' + v, false);
+      } catch (e) {
+        setStatus('档位没保存成功', false);
+      }
+      syncModelUI();
     });
   });
 
@@ -6007,6 +6129,7 @@
         clearTimeout(timer);
         if (info && info.historyTurns) S.limit = info.historyTurns;
         if (info && info.model) S.model = info.model;
+        if (info && info.gptReasoningEffort) S.gptReasoningEffort = info.gptReasoningEffort;
         const badge = $('who-badge');
         if (badge) badge.hidden = !(ch && ch.provider === 'official');
         syncModelUI();

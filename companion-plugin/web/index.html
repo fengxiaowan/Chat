@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>闲聊</title>
-<link rel="stylesheet" href="/liao/style.css?v=20261219names1">
+<link rel="stylesheet" href="/liao/style.css?v=20261220credit2">
 </head>
 <body>
 <div class="companion-layout" id="companion-layout">
@@ -273,6 +273,29 @@
     </div>
 
     <div class="field">
+      <button id="credit-toggle" class="field-toggle" type="button">积分 <em class="tag" id="credit-tag">—</em> <span class="arrow">▸</span></button>
+      <div id="credit-body" hidden>
+        <div id="credit-main" class="credit-main"></div>
+        <div id="credit-alert" class="credit-sub credit-alert"></div>
+        <div class="credit-row">
+          <label class="credit-th-label" for="credit-threshold">提醒阈值</label>
+          <input id="credit-threshold" type="number" min="0" step="10" placeholder="500" autocomplete="off">
+          <button id="credit-threshold-save" class="mini" type="button">保存</button>
+        </div>
+        <div class="credit-row">
+          <input id="credit-token" type="password" placeholder="令牌过期时：粘贴新的 airrelay_token" autocomplete="off">
+          <button id="credit-token-save" class="mini" type="button">保存</button>
+        </div>
+        <p class="hint credit-token-hint">在 tmai 网页按 F12 打开控制台，粘这行回车即可取到当前令牌：</p>
+        <code id="credit-token-expr" class="credit-code">localStorage.getItem('airrelay_token')</code>
+        <div class="credit-row">
+          <button id="credit-refresh" class="mini" type="button">刷新</button>
+          <span class="hint" style="margin:0">查询余额不消耗积分</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="field">
       <button id="model-toggle" class="field-toggle" type="button">模型 <em class="tag" id="model-tag">pro</em> <span class="arrow">▸</span></button>
       <div id="model-body" hidden>
         <label class="checkbox"><input type="radio" name="model" value="deepseek-v4-pro"> 小咪（pro，更聪明、更贵）</label>
@@ -383,7 +406,7 @@
 <script src="/liao/vendor/maplibre-gl.js?v=20261127fog2"></script>
 <script src="/liao/walkmap.js?v=20261130explore"></script>
 <script src="/liao/explore.js?v=20261205keymem"></script>
-<script src="/liao/app.js?v=20261219names1"></script>
+<script src="/liao/app.js?v=20261220credit3"></script>
 <script>
   // 华为浏览器切回时可能回收页面进程；缓存页面壳，恢复后先把本地对话画出来。
   if ('serviceWorker' in navigator) {

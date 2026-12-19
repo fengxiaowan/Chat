@@ -786,16 +786,24 @@ export async function searchMemory(args, deps) {
     const mem = deps.loadMemory()
     const terms = q.split(/\s+/).filter(Boolean)
     const hits = []
-    // 三层一起搜：L1 近期事件卡 + L2 周归纳 + L3 月印象（早期记忆沉降后仍在 weekly/monthly 里）
+    // 四层一起搜：L1 近期事件卡 + L2 按天归档 + L3 月印象 + 归档便签（从「她记住的」里挤出来的）
     const pool = [
       ...(mem.episodes || []).map((e) => ({ kind: '事件卡', theme: e.theme, content: e.content, keywords: e.keywords, ts: e.ts })),
-      ...(mem.weekly || []).map((w) => ({ kind: '周归纳', theme: '一周：' + String(w.day || ''), content: w.raw || (w.themes || []).join('、'), keywords: w.themes, ts: w.day ? new Date(w.day + 'T00:00:00').toISOString() : '' })),
-      ...(mem.monthly || []).map((m) => ({ kind: '月印象', theme: '那段时间：' + String(m.month || ''), content: m.raw || (m.themes || []).join('、'), keywords: m.themes, ts: m.month ? new Date(m.month + '-01T00:00:00').toISOString() : '' })),
+      ...(mem.weekly || []).map((w) => ({ kind: '按天归档', theme: '按天归档：' + String(w.day || ''), content: w.raw || (w.themes || []).join('、'), keywords: w.themes, ts: w.day ? new Date(w.day + 'T00:00:00').toISOString() : '', archive: true })),
+      ...(mem.monthly || []).map((m) => ({ kind: '月印象', theme: '那段时间：' + String(m.month || ''), content: m.raw || (m.themes || []).join('、'), keywords: m.themes, ts: m.month ? new Date(m.month + '-01T00:00:00').toISOString() : '', archive: true })),
+      ...(mem.notesArchive || []).map((a) => ({ kind: '归档便签', theme: '以前记下的', content: String((a && a.text) || ''), keywords: [], ts: (a && a.archivedAt) || '' })),
     ]
     for (const e of pool) {
       const hay = `${e.theme || ''} ${e.content || ''} ${(e.keywords || []).join(' ')}`
       if (terms.some((t) => hay.includes(t))) {
-        hits.push({ kind: e.kind, text: truncate(`${e.theme || ''}：${e.content || ''}`, 220), ts: e.ts || '' })
+        let body = String(e.content || '')
+        // 按天归档/月印象是整天拼起来的长文：只取命中的那几行，别从开头截 220 字
+        if (e.archive) {
+          const lines = body.split('\n').map((s) => s.trim()).filter(Boolean)
+          const hitLines = lines.filter((l) => terms.some((t) => l.includes(t)))
+          if (hitLines.length) body = hitLines.slice(0, 4).join('\n')
+        }
+        hits.push({ kind: e.kind, text: truncate(`${e.theme || ''}：${body}`, 260), ts: e.ts || '' })
         if (hits.length >= MAX_MEMORY_HITS) break
       }
     }

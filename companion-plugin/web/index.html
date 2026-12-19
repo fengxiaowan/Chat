@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>闲聊</title>
-<link rel="stylesheet" href="/liao/style.css?v=20261219notes2">
+<link rel="stylesheet" href="/liao/style.css?v=20261219names1">
 </head>
 <body>
 <div class="companion-layout" id="companion-layout">
@@ -212,6 +212,11 @@
       <div class="bar">
         <div class="title">
           <button id="who" class="who-btn" type="button" title="点一下切换模型">小咪</button><span id="who-badge" class="who-badge" hidden>官</span>
+          <div id="who-menu" class="who-menu" hidden>
+            <button type="button" data-model="deepseek-v4-pro"><span>小咪</span><em>pro</em></button>
+            <button type="button" data-model="deepseek-flash"><span>小小咪</span><em>flash</em></button>
+            <button type="button" data-model="gpt-6.3-astra"><span>小雪糕</span><em>gpt-6.3-astra</em></button>
+          </div>
           <span id="status" class="status"></span>
         </div>
         <div class="actions">
@@ -270,9 +275,10 @@
     <div class="field">
       <button id="model-toggle" class="field-toggle" type="button">模型 <em class="tag" id="model-tag">pro</em> <span class="arrow">▸</span></button>
       <div id="model-body" hidden>
-        <label class="checkbox"><input type="radio" name="model" value="deepseek-v4-pro"> pro（更聪明、更贵）</label>
-        <label class="checkbox"><input type="radio" name="model" value="deepseek-flash"> flash（便宜、快）</label>
-        <p class="hint">切换后下一条消息生效，不用重启。</p>
+        <label class="checkbox"><input type="radio" name="model" value="deepseek-v4-pro"> 小咪（pro，更聪明、更贵）</label>
+        <label class="checkbox"><input type="radio" name="model" value="deepseek-flash"> 小小咪（flash，便宜、快）</label>
+        <label class="checkbox"><input type="radio" name="model" value="gpt-6.3-astra"> 小雪糕（gpt-6.3-astra，约 3 倍价）</label>
+        <p class="hint">也可以点左上角的名字直接选。切换后下一条消息生效，不用重启。</p>
       </div>
     </div>
 
@@ -377,7 +383,7 @@
 <script src="/liao/vendor/maplibre-gl.js?v=20261127fog2"></script>
 <script src="/liao/walkmap.js?v=20261130explore"></script>
 <script src="/liao/explore.js?v=20261205keymem"></script>
-<script src="/liao/app.js?v=20261219notes2"></script>
+<script src="/liao/app.js?v=20261219names1"></script>
 <script>
   // 华为浏览器切回时可能回收页面进程；缓存页面壳，恢复后先把本地对话画出来。
   if ('serviceWorker' in navigator) {

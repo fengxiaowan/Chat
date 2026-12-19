@@ -5,6 +5,21 @@
 
 export const NOTES_FIELDS = ['about_you', 'how_to_talk', 'between_us', 'about_me']
 export const NOTES_MAX = 8
+// 每次自动更新，每类最多挤掉几条旧记忆（满了才挤，挤掉的进归档，仍可被关键词召回）
+export const NOTES_EVICT_MAX = 2
+
+// 具体时段/相对日期：便签里不写这些，免得以后翻到误以为事情就发生在今天
+const TIME_WORD_RE = /(今天早上|今天上午|今天中午|今天下午|今天晚上|昨天早上|昨天上午|昨天中午|昨天下午|昨天晚上|前天|今天|昨天|明天|今早|今晚|昨晚|明早|早上|上午|中午|下午|傍晚|晚上|夜里|深夜|凌晨|刚才|刚刚)/g
+
+export function stripTimeWords(s) {
+  let t = String(s || '').replace(TIME_WORD_RE, '')
+  t = t
+    .replace(/^[，,、：:；;\s]+/, '')
+    .replace(/([，,、；;：:])\s*([，,、；;：:])+/g, '$1')
+    .replace(/[，,、；;：:\s]+$/, '')
+    .trim()
+  return t
+}
 
 // 测试消息（meta.test / test:true）和游戏心声不参与记忆提取
 export function isTestMessage(m) {
@@ -12,7 +27,7 @@ export function isTestMessage(m) {
   return !!(m.test === true || (m.meta && m.meta.test === true))
 }
 
-// 与 index.js 的 cleanNotes 保持一致：去重、去首尾标点、截断 36 字、每类最多 8 条
+// 与 index.js 的 cleanNotes 保持一致：去重、去首尾标点、去时段词、截断 36 字、每类最多 8 条
 export function cleanNotesLocal(obj) {
   const out = {}
   for (const f of NOTES_FIELDS) {
@@ -20,7 +35,7 @@ export function cleanNotesLocal(obj) {
     const seen = []
     for (const item of list) {
       if (typeof item !== 'string') continue
-      const s = item.trim().replace(/^[。·\-「」\s]+|[。\s]+$/g, '')
+      const s = stripTimeWords(item.trim().replace(/^[。·\-「」\s]+|[。\s]+$/g, ''))
       if (!s || seen.includes(s)) continue
       seen.push(s.slice(0, 36))
     }
@@ -76,10 +91,12 @@ export function noteGroundedInUserText(item, userText) {
   return hit >= 2 && hit / uniq.length >= 0.35
 }
 
-// 自动提取的保守合并：
-// - 旧记忆全部保留，自动提取不能删除；
+// 自动提取的保守合并（流动版）：
 // - 候选新增条目必须在最近 user 消息里有依据，否则丢弃；
-// - 每类满 8 条后不再自动新增，避免挤出旧记忆。
+// - 每类没满 8 条：直接追加；
+// - 每类满了：把最早的一条挤出去（进 archived 归档，仍可被关键词召回），新条目追加到末尾；
+//   每次更新每类最多挤 NOTES_EVICT_MAX 条，避免一次刷掉太多旧记忆；
+// - 模型整份返回只当候选，不能直接删除旧条目（旧条目只能因溢出被挤走）。
 export function mergeAutoNotes(oldNotes, candidateNotes, recentMessages) {
   const oldN = cleanNotesLocal(oldNotes)
   const cand = cleanNotesLocal(candidateNotes)
@@ -91,22 +108,29 @@ export function mergeAutoNotes(oldNotes, candidateNotes, recentMessages) {
   const out = {}
   const added = []
   const rejected = []
+  const archived = []
   for (const f of NOTES_FIELDS) {
     const keep = [...(oldN[f] || [])]
+    let evicted = 0
     for (const item of (cand[f] || [])) {
       if (keep.includes(item)) continue
-      if (keep.length >= NOTES_MAX) {
-        rejected.push({ field: f, item, reason: 'full' })
-        continue
-      }
       if (!noteGroundedInUserText(item, userText)) {
         rejected.push({ field: f, item, reason: 'ungrounded' })
         continue
+      }
+      if (keep.length >= NOTES_MAX) {
+        if (evicted >= NOTES_EVICT_MAX) {
+          rejected.push({ field: f, item, reason: 'full' })
+          continue
+        }
+        const oldest = keep.shift()
+        if (oldest) archived.push({ field: f, text: oldest })
+        evicted++
       }
       keep.push(item)
       added.push({ field: f, item })
     }
     out[f] = keep
   }
-  return { notes: out, added, rejected }
+  return { notes: out, added, rejected, archived }
 }

@@ -837,7 +837,7 @@ header {
   display: flex; align-items: center; justify-content: space-between;
   padding: 12px 16px;
 }
-.title { display: flex; align-items: baseline; gap: 8px; }
+.title { display: flex; align-items: baseline; gap: 8px; position: relative; }
 .actions { display: flex; align-items: center; gap: 2px; }
 #who {
   font-size: 16px; font-weight: 600; letter-spacing: .5px;
@@ -851,6 +851,24 @@ header {
 @media (prefers-reduced-motion: reduce) {
   #who.armed { animation: none; }
 }
+.who-menu {
+  position: absolute; top: calc(100% + 6px); left: -4px; z-index: 60;
+  min-width: 156px; padding: 5px; border-radius: 10px;
+  background: #fff; border: 1px solid #e6dede;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, .12);
+  display: flex; flex-direction: column; gap: 2px;
+}
+.who-menu[hidden] { display: none; }
+.who-menu button {
+  display: flex; align-items: center; justify-content: space-between; gap: 14px;
+  width: 100%; padding: 7px 10px; border: 0; border-radius: 7px;
+  background: transparent; color: #4a3f3f; font-family: inherit;
+  font-size: 14px; cursor: pointer; text-align: left; white-space: nowrap;
+}
+.who-menu button:hover { background: #f2eded; }
+.who-menu button em { font-style: normal; font-size: 11px; color: #a08f8f; }
+.who-menu button.current { background: #f7efe9; color: #b4552d; font-weight: 600; }
+.who-menu button.current em { color: #c08a6a; }
 .who-badge {
   display: inline-block;
   margin-left: 5px;

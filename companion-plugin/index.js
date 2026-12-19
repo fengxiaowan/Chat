@@ -22,7 +22,7 @@ import {
 } from './explore.js'
 import { TOOLS as EXPLORE_TOOLS, savePastedDoc } from './explore-tools.js'
 import * as THREAD_STORE from './thread-store.js'
-import { isTestMessage, mergeAutoNotes } from './notes-merge.js'
+import { isTestMessage, mergeAutoNotes, stripTimeWords } from './notes-merge.js'
 import * as DOC_STORE from './doc-store.js'
 import * as SHELF_STORE from './shelf-store.js'
 import { createBodySync, buildDirectiveFragment, parseDirectives, gestureFromText, standFromText, modeFromText, MODES, MAINTAINED_MODES, EXPRESSIONS, GESTURES } from './body-sync.js'
@@ -164,12 +164,22 @@ function threadMaxMessages() {
   return 4000
 }
 
+// 不带【到边界了】段的模型：flash（小小咪）以及 gpt（小雪糕）
+const NO_BOUNDARY_MODELS = new Set(['gpt-6.3-astra'])
+const CHAT_MODELS = new Set(['deepseek-flash', 'deepseek-v4-pro', ...NO_BOUNDARY_MODELS])
+function modelHasBoundarySection(model) {
+  const m = String(model || '').trim()
+  if (/flash/i.test(m)) return false
+  if (NO_BOUNDARY_MODELS.has(m.toLowerCase())) return false
+  return true
+}
+
 function promptText() {
   let text
   try { text = read('prompt.md') } catch { return FALLBACK_PROMPT }
-  // 【到边界了】整段只在用 pro 时带；纯 flash 时摘掉（不单独设开关，跟模型走）
+  // 【到边界了】整段只在用 pro 时带；flash 和新模型（astra/opus/fable）都摘掉
   try {
-    if (/flash/i.test(String(tune().model || ''))) {
+    if (!modelHasBoundarySection(tune().model)) {
       text = text.replace(/\n+【到边界了】[\s\S]*?(?=\n\n【|$)/, '')
     }
   } catch {}
@@ -267,7 +277,7 @@ const EPISODE_WINDOW = 40       // 每段（每次 LLM 调用）压缩的消息�
 const EPISODE_BACKFILL_MAX = 30 // 单次后台最多压多少段，防历史太长一次跑不完
 const MAX_EPISODES = 100        // L1 近期事件卡上限，超了向下沉降到 L2
 const EPISODE_SINK_DAYS = 60    // 超过 60 天的卡向下沉降
-const WEEKLY_MAX = 120          // L2 周归纳上限，超龄再沉到 L3
+const WEEKLY_MAX = 120          // L2 按天归档上限，超龄再沉到 L3
 const RECALL_K = 5             // 每轮主动回忆最多注入几条
 const RECALL_THRESHOLD = 0.28  // 相关分低于此值就不注入，省 token
 // 新鲜度衰减：2 个月线性衰减，别让「昨天的一句错话」压过「上周的正确记忆」。
@@ -1474,7 +1484,7 @@ function cleanNotes(obj) {
     const seen = []
     for (const item of list) {
       if (typeof item !== 'string') continue
-      const s = item.trim().replace(/^[。·\-「」\s]+|[。\s]+$/g, '')
+      const s = stripTimeWords(item.trim().replace(/^[。·\-「」\s]+|[。\s]+$/g, ''))
       if (!s || seen.includes(s)) continue
       seen.push(s.slice(0, 36))
     }
@@ -2136,9 +2146,11 @@ function loadMemory() {
       summary: typeof d.summary === 'string' ? d.summary : '',
       weekly: Array.isArray(d.weekly) ? d.weekly : [],
       monthly: Array.isArray(d.monthly) ? d.monthly : [],
+      // 从「她记住的」里挤出来的旧条目归档：不再常驻 system，但能被关键词触发召回
+      notesArchive: Array.isArray(d.notesArchive) ? d.notesArchive : [],
     }
   }
-  return { cursor: {}, episodes: [], summary: '', weekly: [], monthly: [] }
+  return { cursor: {}, episodes: [], summary: '', weekly: [], monthly: [], notesArchive: [] }
 }
 
 function writeMemory(mem) {
@@ -2905,7 +2917,7 @@ function parseEpisodes(text, refTs) {
     .filter((e) => e.theme || e.content)
 }
 
-// L1 -> L2：把超量/超龄的事件卡按时间归档成「周归纳」，永不删除
+// L1 -> L2：把超量/超龄的事件卡按天归档成「按天归档」（字段名仍叫 weekly），永不删除
 function sinkEpisodesToWeekly(mem) {
   const eps = mem.episodes || []
   const now = Date.now()
@@ -2952,7 +2964,7 @@ function sinkEpisodesToWeekly(mem) {
   return sink
 }
 
-// L2 -> L3：超龄的周归纳合并成「月印象」，永不删除
+// L2 -> L3：超龄的按天归档合并成「月印象」，永不删除
 function sinkWeeklyToMonthly(mem) {
   const weekly = mem.weekly || []
   const now = Date.now()
@@ -3162,6 +3174,8 @@ const RECALL_STOP_WORDS = [
   '出来', '起来', '过来', '过去', '一起', '一直', '总是', '老是', '经常', '有时', '偶尔', '马上', '立刻', '一个',
   '这个', '那个', '我的', '你的', '他们', '我们', '你们', '它们', '别人', '大家', '有点', '有些', '不了', '不会',
   '不能', '不要', '不用', '不行', '不对', '不好', '是不是', '能不能', '要不要', '会不会', '有没有', '对不对', '好不好', '行不行',
+  // 回忆时的口头引导语（「你还记得我之前说的…」）：不是内容词，别拿它们去匹配旧事
+  '记得', '说的', '还记', '你还', '提过', '说过', '聊过', '那次', '那件事', '我想', '我说', '你说', '我想说',
 ]
 
 let _recallStopRe = null
@@ -3206,17 +3220,73 @@ function supersedePendingEpisodes(picked, allEpisodes) {
   return out.filter((e) => { const k = e.id || (e.theme + '|' + e.ts); if (seen.has(k)) return false; seen.add(k); return true })
 }
 
+// 归档层（按天归档 / 月印象）的 raw 是当天所有事件卡拼起来的长文。
+// 召回时不再只截前 300 字（那样只看得到当天开头两三条），而是按查询的词
+// 在 raw 里挑出真正命中的那几行，按原顺序拼回去。
+function pickArchiveSnippets(raw, qGrams, maxLines = 4, maxLen = 420) {
+  const lines = String(raw || '').split('\n').map((s) => s.trim()).filter(Boolean)
+  if (!lines.length) return ''
+  const scored = []
+  lines.forEach((line, i) => {
+    const t = contentBigrams(line)
+    let hit = 0
+    for (const b of qGrams) if (t.has(b)) hit++
+    if (hit > 0) scored.push({ line, i, hit })
+  })
+  if (!scored.length) return ''
+  scored.sort((a, b) => b.hit - a.hit || a.i - b.i)
+  const picked = []
+  let len = 0
+  for (const s of scored) {
+    if (picked.length >= maxLines) break
+    if (len + s.line.length > maxLen && picked.length) break
+    picked.push(s)
+    len += s.line.length + 1
+  }
+  picked.sort((a, b) => a.i - b.i)
+  return picked.map((x) => x.line).join('\n').slice(0, maxLen + 60)
+}
+
+// 归档便签生成关键词时要剔掉的泛词（单字/双字太常见，触发召回只会变噪音）
+const ARCHIVE_KW_SKIP = new Set([
+  '喜欢', '想要', '希望', '知道', '记得', '觉得', '感觉', '之前', '以后', '现在', '已经',
+  '东西', '事情', '时候', '对方', '自己', '每天', '一直', '总是', '经常', '有时', '偶尔',
+  '可以', '需要', '应该', '不要', '不用', '不能', '不会', '没有', '不是', '就是', '什么', '怎么',
+])
+
 function recallEpisodes(query, mem) {
   if (!query || !String(query).trim()) return []
   const q = contentBigrams(query)
   const ql = String(query).toLowerCase()
   const scored = []
-  // L1 近期事件 + L2 周归纳 + L3 月印象，一起搜
+  // L1 近期事件 + L2 按天归档 + L3 月印象 + 归档便签，一起搜
   const pool = [
     ...(mem.episodes || []).map((e) => ({ kind: 'episode', e })),
-    // 沉降层的完整细节存在 raw 里，唤起时用它而不是只剩标题，别把细节丢掉
-    ...(mem.weekly || []).map((w) => ({ kind: 'weekly', e: { theme: '一周：' + String(w.day || ''), content: String(w.raw || (w.themes || []).join('、')).slice(0, 300), keywords: w.themes || [], ts: w.day ? new Date(w.day + 'T00:00:00').toISOString() : '' } })),
-    ...(mem.monthly || []).map((m) => ({ kind: 'monthly', e: { theme: '那段时间：' + String(m.month || ''), content: String(m.raw || (m.themes || []).join('、')).slice(0, 300), keywords: m.themes || [], ts: m.month ? new Date(m.month + '-01T00:00:00').toISOString() : '' } })),
+    // 归档层的完整细节存在 raw 里：打分用整段 raw（当天任何一条命中都算），
+    // 真正注入时再换成命中片段（见 pickArchiveSnippets）
+    ...(mem.weekly || []).map((w) => {
+      const raw = String(w.raw || (w.themes || []).join('、'))
+      return {
+        kind: 'weekly',
+        raw,
+        e: { theme: '按天归档：' + String(w.day || ''), content: raw, keywords: w.themes || [], ts: w.day ? new Date(w.day + 'T00:00:00').toISOString() : '' },
+      }
+    }),
+    ...(mem.monthly || []).map((m) => {
+      const raw = String(m.raw || (m.themes || []).join('、'))
+      return {
+        kind: 'monthly',
+        raw,
+        e: { theme: '那段时间：' + String(m.month || ''), content: raw, keywords: m.themes || [], ts: m.month ? new Date(m.month + '-01T00:00:00').toISOString() : '' },
+      }
+    }),
+    // 从「她记住的」里挤出来的旧便签：不常驻，但话里提到关键词就召回
+    ...(mem.notesArchive || []).map((a, idx) => {
+      const text = String((a && a.text) || '').trim()
+      if (!text) return null
+      const kws = [...contentBigrams(text)].filter((k) => !ARCHIVE_KW_SKIP.has(k)).slice(0, 16)
+      return { kind: 'note-archive', e: { id: 'na-' + idx + '-' + text.slice(0, 8), theme: '以前记下的', content: text, keywords: kws, ts: (a && a.archivedAt) || '' } }
+    }).filter(Boolean),
   ]
   for (const item of pool) {
     const e = item.e
@@ -3233,19 +3303,40 @@ function recallEpisodes(query, mem) {
     let score = 0
     if (kwHit > 0) {
       score = 0.8 + 0.06 * Math.min(kwHit, 3) + decay * 0.1
-    } else if (q.size >= 6) {
+    } else if (q.size >= 2) {
       // 2) bigram 重叠：弱信号兜底。先剔掉泛词/虚词，且要命中足够多才算数，
       //    否则一句日常里的「因为」「可以」「比较」就能把一堆旧事翻出来。
+      //    回忆式问句（还记得/之前/上次…）常被口头引导语占掉字数，内容词少，
+      //    放宽成「至少 2 个词且占查询词 2/3 以上」；日常聊天仍按原来的严格标准。
       const t = contentBigrams((e.theme || '') + ' ' + (e.content || ''))
       let hit = 0
       if (t.size) for (const b of q) if (t.has(b)) hit++
-      if (hit >= 3 && hit / q.size >= 0.12) score = (hit / q.size) * 0.75 + decay * 0.25
+      const ratio = hit / q.size
+      const recallLike = RECALL_CUES.test(String(query))
+      if ((q.size >= 6 && hit >= 3 && ratio >= 0.12) || (recallLike && q.size < 6 && hit >= 2 && ratio >= 0.65)) {
+        score = ratio * 0.75 + decay * 0.25
+      }
     }
-    if (score >= RECALL_THRESHOLD) scored.push({ e, score, kind: item.kind })
+    if (score >= RECALL_THRESHOLD) scored.push({ e, score, kind: item.kind, raw: item.raw })
   }
   scored.sort((a, b) => b.score - a.score)
-  const picked = supersedePendingEpisodes(scored.slice(0, RECALL_K).map((s) => s.e), mem.episodes || [])
-  return picked
+  // 按天归档/月印象这类整天的大块，一次最多带 2 条，别把事件卡的位置全占了
+  const top = []
+  let archiveCount = 0
+  for (const s of scored) {
+    if (s.kind === 'weekly' || s.kind === 'monthly') {
+      if (archiveCount >= 2) continue
+      archiveCount++
+    }
+    top.push(s)
+    if (top.length >= RECALL_K) break
+  }
+  const picked = top.map((s) => {
+    if (!s.raw) return s.e
+    const snip = pickArchiveSnippets(s.raw, q)
+    return { ...s.e, content: snip || s.raw.slice(0, 300) }
+  })
+  return supersedePendingEpisodes(picked, mem.episodes || [])
 }
 
 // 「否定记忆」卡：内容声称「没说过/不记得/未说明」的记忆，会教模型否定真实发生过的旧事。
@@ -4137,7 +4228,7 @@ async function serveGet(request) {
     const meta = curId ? THREAD_STORE.readThreadMeta(THREADS_DIR, curId) : null
     if (!meta) return jsonResponse({ empty: true })
     const total = meta.count || 0
-    const head = { threadId: curId, title: meta.title, notes: meta.notes, notesRev: meta.notesRev || '', dropped: meta.dropped, createdAt: meta.createdAt, updatedAt: meta.updatedAt }
+    const head = { threadId: curId, title: meta.title, notes: cleanNotes(meta.notes), notesRev: meta.notesRev || '', dropped: meta.dropped, createdAt: meta.createdAt, updatedAt: meta.updatedAt, notesArchive: loadMemory().notesArchive || [] }
     const aroundParam = url.searchParams.get('around')
     const aroundTs = aroundParam ? Number(aroundParam) : NaN
     if (Number.isFinite(aroundTs) && aroundTs > 0) {
@@ -4200,7 +4291,7 @@ async function serveGet(request) {
     const id = safeId(url.searchParams.get('id'))
     if (!id) return jsonResponse({ error: 'bad id' }, 400)
     const thread = readThread(id)
-    return thread ? jsonResponse(thread) : jsonResponse({ error: 'not found' }, 404)
+    return thread ? jsonResponse({ ...thread, notes: cleanNotes(thread.notes) }) : jsonResponse({ error: 'not found' }, 404)
   }
   if (path === `${BASE}/episodes`) {
     const mem = loadMemory()
@@ -4484,7 +4575,7 @@ async function setModel(ctx, req, res) {
     return sendJson(res, 400, { error: 'bad json' })
   }
   const model = String((body && body.model) || '').trim()
-  if (model !== 'deepseek-flash' && model !== 'deepseek-v4-pro') {
+  if (!CHAT_MODELS.has(model)) {
     return sendJson(res, 400, { error: 'bad model' })
   }
   try {
@@ -4585,7 +4676,7 @@ async function episodeEdit(ctx, req, res) {
   }
 }
 
-// ---------- 周归纳 / 月印象 编辑 ----------
+// ---------- 按天归档 / 月印象 编辑 ----------
 // 沉降层的 raw 是完整细节，但 day/month 可能因为补提时间戳而错位。
 // 给用户一个可改入口：改日期标签 + 改原始文本，themes 从 raw 自动重提。
 async function archiveEdit(req, res) {
@@ -5816,7 +5907,24 @@ async function notes(ctx, req, res) {
     if (!merged.added.length) {
       return sendJson(res, 200, { notes: memory, updated: false, reason: 'no-new-grounded', rejected: merged.rejected })
     }
-    return sendJson(res, 200, { notes: merged.notes, updated: true, added: merged.added })
+    // 满 8 条时挤出来的旧条目进归档（episodes.json 的 notesArchive）：
+    // 不再常驻 system，但 recallEpisodes 会按关键词把它们召回。
+    if (merged.archived && merged.archived.length) {
+      try {
+        const m2 = loadMemory()
+        const arch = Array.isArray(m2.notesArchive) ? m2.notesArchive.slice() : []
+        const nowIso = new Date().toISOString()
+        for (const a of merged.archived) {
+          if (!a || !a.text) continue
+          const i = arch.findIndex((x) => x && x.text === a.text)
+          if (i >= 0) arch.splice(i, 1)
+          arch.push({ field: a.field, text: a.text, archivedAt: nowIso })
+        }
+        m2.notesArchive = arch.slice(-200)
+        writeMemory(m2)
+      } catch {}
+    }
+    return sendJson(res, 200, { notes: merged.notes, updated: true, added: merged.added, archived: merged.archived })
   } catch (error) {
     return sendJson(res, 200, {
       notes: memory,

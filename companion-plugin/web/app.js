@@ -77,6 +77,8 @@
     total: 0,
     hasMore: false,
     notes: normalizeNotes(EMPTY_NOTES),
+    // 从「她记住的」里挤出来的旧条目（不再常驻，但聊到关键词会想起），只用于展示
+    notesArchive: [],
     // 记忆版本号（乐观锁）：只有基于当前版本的改动才允许覆盖服务端记忆，
     // 防止旧标签页/手机里残留的旧 localStorage 把新记忆冲掉。
     notesRev: '',
@@ -4505,6 +4507,16 @@
       const d = await r.json();
       if (d.updated && d.notes) {
         S.notes = normalizeNotes(d.notes);
+        if (Array.isArray(d.archived) && d.archived.length) {
+          const arch = Array.isArray(S.notesArchive) ? S.notesArchive.slice() : [];
+          for (const a of d.archived) {
+            if (!a || !a.text) continue;
+            const i = arch.findIndex((x) => x && x.text === a.text);
+            if (i >= 0) arch.splice(i, 1);
+            arch.push({ field: a.field, text: a.text, archivedAt: new Date().toISOString() });
+          }
+          S.notesArchive = arch.slice(-200);
+        }
         renderMem();
         scheduleSave();
       }
@@ -4671,7 +4683,28 @@
       wrap.appendChild(ul);
       box.appendChild(wrap);
     }
-    if (!any) box.innerHTML = '<p class="mem-empty">还没记住什么，多聊几句就有了。</p>';
+    const arch = Array.isArray(S.notesArchive) ? S.notesArchive : [];
+    if (arch.length) {
+      const wrap = document.createElement('div');
+      wrap.className = 'mem-group';
+      const h = document.createElement('div');
+      h.className = 'mem-label';
+      h.textContent = '已归档（不再常驻，聊到相关的事会自己想起）';
+      wrap.appendChild(h);
+      const ul = document.createElement('ul');
+      for (const a of arch.slice().reverse()) {
+        const li = document.createElement('li');
+        li.className = 'mem-item';
+        const txt = document.createElement('span');
+        txt.className = 'mem-text';
+        txt.textContent = String((a && a.text) || '');
+        li.appendChild(txt);
+        ul.appendChild(li);
+      }
+      wrap.appendChild(ul);
+      box.appendChild(wrap);
+    }
+    if (!any && !arch.length) box.innerHTML = '<p class="mem-empty">还没记住什么，多聊几句就有了。</p>';
   }
 
   // L0 人物词条渲染（默认折叠，可展开编辑）
@@ -5093,7 +5126,7 @@
       const d = await (await fetch(BASE + '/episodes')).json();
       const items = d.episodes || [];
       box.innerHTML = '';
-      // 周归纳和月印象：展示古早记忆的沉降结果，并支持就地编辑
+      // 按天归档和月印象：展示古早记忆的沉降结果，并支持就地编辑
       const monthly = Array.isArray(d.monthly) ? d.monthly : [];
       const weekly = Array.isArray(d.weekly) ? d.weekly : [];
       if (monthly.length) {
@@ -5108,7 +5141,7 @@
       if (weekly.length) {
         const h = document.createElement('div');
         h.className = 'episode-section-title';
-        h.textContent = '周归纳';
+        h.textContent = '按天归档';
         box.appendChild(h);
         for (const w of weekly) {
           box.appendChild(makeArchiveDiv(w, 'weekly'));
@@ -5161,7 +5194,7 @@
     }
   }
 
-  // 渲染一条周归纳 / 月印象（带改、删按钮）
+  // 渲染一条按天归档 / 月印象（带改、删按钮）
   function makeArchiveDiv(item, kind) {
     const div = document.createElement('div');
     div.className = 'episode episode-archive';
@@ -5506,17 +5539,43 @@
   bindFoldToggle('body-toggle', 'body-body');
   bindFoldToggle('model-toggle', 'model-body');
 
-  // 模型切换（pro / flash）：存的是通用名，服务端 mapModel 按当前通道映射成该通道的模型
+  // 模型切换（小咪=pro / 小小咪=flash / 小雪糕=gpt）：服务端 mapModel 按当前通道映射成该通道的模型
   const modelRadios = document.querySelectorAll('input[name="model"]');
   const modelTag = $('model-tag');
   const whoEl = $('who');
+  const whoMenu = $('who-menu');
+  const MODEL_TAGS = {
+    'deepseek-v4-pro': 'pro',
+    'deepseek-flash': 'flash',
+    'gpt-6.3-astra': 'gpt',
+  };
+  const MODEL_NAMES = {
+    'deepseek-v4-pro': '小咪',
+    'deepseek-flash': '小小咪',
+    'gpt-6.3-astra': '小雪糕',
+  };
+  function modelShortTag(m) {
+    const id = String(m || '');
+    return MODEL_TAGS[id] || (/\bpro\b/i.test(id) ? 'pro' : /\bflash\b/i.test(id) ? 'flash' : id || 'pro');
+  }
+  function isProModel(m) {
+    return modelShortTag(m) === 'pro';
+  }
+  function modelWho(m) {
+    const id = String(m || '');
+    return MODEL_NAMES[id] || (isProModel(id) ? '小咪' : /\bflash\b/i.test(id) ? '小小咪' : id || '小咪');
+  }
   function syncModelUI() {
-    const isFlash = /flash/i.test(S.model || '');
     modelRadios.forEach((el) => { el.checked = (el.value === S.model); });
-    if (modelTag) modelTag.textContent = isFlash ? 'flash' : 'pro';
+    if (modelTag) modelTag.textContent = modelWho(S.model);
     if (whoEl) {
-      whoEl.textContent = isFlash ? '小小咪' : '小咪';
-      if (!whoArmed) whoEl.title = '点一下切换模型（当前 ' + (isFlash ? 'flash' : 'pro') + '）';
+      whoEl.textContent = modelWho(S.model);
+      whoEl.title = '点一下切换模型（当前 ' + modelWho(S.model) + '）';
+    }
+    if (whoMenu) {
+      whoMenu.querySelectorAll('button[data-model]').forEach((btn) => {
+        btn.classList.toggle('current', btn.dataset.model === S.model);
+      });
     }
   }
   let modelBusy = false;
@@ -5541,55 +5600,35 @@
   modelRadios.forEach((el) => {
     el.addEventListener('change', async () => {
       if (!el.checked) return;
-      disarmWho();
       await switchModel(el.value);
     });
   });
 
-  // 左上角名字当模型开关：跟「继续」一样两段确认防误触——
-  // 第一次点只是上膛（名字变橙），3 秒内再点一下才真的切过去。
-  const WHO_ARM_MS = 3000;
-  const WHO_MIN_GAP = 220;
-  let whoArmed = false;
-  let whoArmedAt = 0;
-  let whoTimer = 0;
-  function paintWho() {
-    if (!whoEl) return;
-    whoEl.classList.toggle('armed', whoArmed);
-    const isFlash = /flash/i.test(S.model || '');
-    const next = isFlash ? 'pro（小咪）' : 'flash（小小咪）';
-    whoEl.title = whoArmed
-      ? '再点一下才切到 ' + next
-      : '点一下切换模型（当前 ' + (isFlash ? 'flash' : 'pro') + '）';
+  // 左上角名字：点一下弹出小框，选小咪 / 小小咪 / 小雪糕，模型跟着切
+  function closeWhoMenu() {
+    if (whoMenu && !whoMenu.hidden) whoMenu.hidden = true;
   }
-  function disarmWho() {
-    if (whoTimer) { clearTimeout(whoTimer); whoTimer = 0 }
-    if (!whoArmed) return;
-    whoArmed = false;
-    paintWho();
-  }
-  function armWho() {
-    whoArmed = true;
-    whoArmedAt = Date.now();
-    paintWho();
-    if (navigator.vibrate) { try { navigator.vibrate(12) } catch {} }
-    if (whoTimer) clearTimeout(whoTimer);
-    whoTimer = setTimeout(() => {
-      whoTimer = 0;
-      whoArmed = false;
-      paintWho();
-    }, WHO_ARM_MS);
-  }
-  if (whoEl) {
-    whoEl.addEventListener('click', async (e) => {
+  if (whoEl && whoMenu) {
+    whoEl.addEventListener('click', (e) => {
       e.stopPropagation();
       if (modelBusy) return;
-      if (!whoArmed) { armWho(); return }
-      if (Date.now() - whoArmedAt < WHO_MIN_GAP) return;
-      const next = /flash/i.test(S.model || '') ? 'deepseek-v4-pro' : 'deepseek-flash';
-      disarmWho();
-      await switchModel(next);
+      if (whoMenu.hidden) {
+        whoMenu.hidden = false;
+        syncModelUI();
+      } else {
+        closeWhoMenu();
+      }
     });
+    whoMenu.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      const btn = e.target.closest('button[data-model]');
+      if (!btn) return;
+      closeWhoMenu();
+      if (btn.dataset.model === S.model) return;
+      await switchModel(btn.dataset.model);
+    });
+    document.addEventListener('click', closeWhoMenu);
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeWhoMenu(); });
   }
 
   // 自动朗读开关
@@ -5939,6 +5978,7 @@
         S.total = remote.total || S.history.length;
         S.hasMore = !!remote.hasMore;
         S.notes = normalizeNotes(remote.notes);
+        S.notesArchive = Array.isArray(remote.notesArchive) ? remote.notesArchive : [];
         S.notesRev = typeof remote.notesRev === 'string' ? remote.notesRev : '';
         S.threadId = remote.threadId || S.threadId;
         S.title = remote.title || S.title;

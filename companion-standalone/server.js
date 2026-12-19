@@ -462,31 +462,23 @@ function wantsHtml(req) {
 }
 
 async function handleTunnelGo(req, res, url) {
-  const info = await resolveTunnel(url.searchParams.get('fresh') === '1')
-  // 默认跳转；?json=1 方便你自己排查
-  if (url.searchParams.get('json') === '1' || !wantsHtml(req)) {
-    if (!info.url) return sendJsonLocal(res, 503, info)
-    return sendJsonLocal(res, 200, info)
-  }
-  if (info.url && info.reachable !== false) {
-    // 带上短时效免密令牌：新域名第一次进来就不必再输密码。
-    // 插件验证后会种 Cookie 并 302 掉 token，所以它不会留在地址栏。
-    let dest = info.url + '/liao/'
-    try {
-      const token = goAuthToken()
-      if (token) dest += '?token=' + token
-    } catch {}
-    res.writeHead(302, { location: dest, 'cache-control': 'no-store' })
+  // 固定入口：优先跳回同源的 /liao/。8788 本身就在跑（本机 / Tailscale 直连都能到），
+  // 不再依赖 Cloudflare 临时隧道——quick tunnel 重启会换域名、还会被 429 限流，
+  // 一旦它没起来，/go 以前就卡在等待页，手机打不开。
+  // 令牌仍用短时效免密，插件验证后种 Cookie 并 302 掉 token。
+  let token = ''
+  try { token = goAuthToken() } catch {}
+  const localDest = '/liao/' + (token ? '?token=' + token : '')
+  const json = url.searchParams.get('json') === '1'
+  if (!json && wantsHtml(req)) {
+    res.writeHead(302, { location: localDest, 'cache-control': 'no-store' })
     res.end()
     return
   }
-  const body = Buffer.from(goWaitPage(info))
-  res.writeHead(503, {
-    'content-type': 'text/html; charset=utf-8',
-    'cache-control': 'no-store',
-    'content-length': String(body.length),
-  })
-  res.end(body)
+  const info = await resolveTunnel(url.searchParams.get('fresh') === '1')
+  if (json) return sendJsonLocal(res, 200, { ...info, local: localDest })
+  if (!info.url) return sendJsonLocal(res, 503, info)
+  return sendJsonLocal(res, 200, info)
 }
 
 function matchRoute(pathname, method) {

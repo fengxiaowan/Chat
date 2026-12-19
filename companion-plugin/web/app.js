@@ -4356,6 +4356,10 @@
               }
               updateUsage();
             }
+            else if (evt.type === 'notice') {
+              if (evt.model && evt.model !== S.model) { S.model = evt.model; try { syncModelUI(); } catch {} }
+              showSysNotice(evt.text || '');
+            }
           }
         }
       }
@@ -4393,6 +4397,7 @@
       }
       // 重生成期间不提取记忆：只有用户最终留下的那一版才配进记忆。
       // 每点一次骰子就跑一遍 notes，会把丢弃的版本也吸进去。
+      if (gen === S.gen) { try { checkCreditBanner(); } catch {} }
       if (got > 0 && gen === S.gen && !(opts && opts.regen)) {
         S.notesTick = (S.notesTick || 0) + 1;
         if (S.notesTick % 5 === 0) updateNotes();
@@ -5637,7 +5642,56 @@
     if (panel.classList.contains('open') && cb && !cb.hidden) loadCredit(false);
   }, 15000);
 
-  // 模型切换（小咪=pro / 小小咪=flash / 小雪糕=gpt）：服务端 mapModel 按当前通道映射成该通道的模型
+  // ---------- 聊天页顶部积分提醒条：低于阈值时手机/电脑都能看到 ----------
+  let creditWarnKey = '';
+  let creditWarnDismissed = '';
+  function updateCreditBanner(d) {
+    const box = $('credit-warn'), txt = $('credit-warn-text');
+    if (!box || !txt) return;
+    const a = (d && d.alert) || {}, b = (d && d.balance) || {};
+    if (!a.below || b.error) {
+      box.hidden = true;
+      if (!a.below) creditWarnDismissed = '';
+      return;
+    }
+    const key = String(a.alertedAt || 0) + ':' + a.threshold;
+    creditWarnKey = key;
+    if (creditWarnDismissed === key) { box.hidden = true; return; }
+    txt.textContent = '⚠ 中继站剩余积分 ' + Number(b.remaining).toFixed(2) + '，低于提醒阈值 ' + a.threshold;
+    box.hidden = false;
+    if (a.alerted && navigator.vibrate) { try { navigator.vibrate([200, 100, 200]); } catch {} }
+  }
+  async function checkCreditBanner() {
+    try {
+      const r = await fetch(BASE + '/credit', { cache: 'no-store' });
+      if (!r.ok) return;
+      updateCreditBanner(await r.json());
+    } catch {}
+  }
+  const creditWarnX = $('credit-warn-x');
+  if (creditWarnX) creditWarnX.addEventListener('click', () => {
+    const box = $('credit-warn');
+    if (box) box.hidden = true;
+    creditWarnDismissed = creditWarnKey;
+  });
+  // ---------- 顶部系统提示条（如：中继 GPT 贵通道，自动切到小咪 pro 顶着） ----------
+  function showSysNotice(text) {
+    const box = $('sys-notice'), txt = $('sys-notice-text');
+    if (!box || !txt || !text) return;
+    txt.textContent = text;
+    box.hidden = false;
+  }
+  const sysNoticeX = $('sys-notice-x');
+  if (sysNoticeX) sysNoticeX.addEventListener('click', () => {
+    const box = $('sys-notice');
+    if (box) box.hidden = true;
+  });
+  // 页面可见时每分钟查一次（服务端余额缓存 45s，纯查询不消耗积分）；切回前台也立刻查
+  setInterval(() => { if (!document.hidden) checkCreditBanner(); }, 60000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) checkCreditBanner(); });
+  checkCreditBanner();
+
+  // 模型切换（pro / flash / gpt）：服务端 mapModel 按当前通道映射成该通道的模型；左上角名字固定显示「小咪」
   const modelRadios = document.querySelectorAll('input[name="model"]');
   const modelTag = $('model-tag');
   const whoEl = $('who');
@@ -5647,11 +5701,6 @@
     'deepseek-flash': 'flash',
     'gpt-6.3-astra': 'gpt',
   };
-  const MODEL_NAMES = {
-    'deepseek-v4-pro': '小咪',
-    'deepseek-flash': '小小咪',
-    'gpt-6.3-astra': '小雪糕',
-  };
   function modelShortTag(m) {
     const id = String(m || '');
     return MODEL_TAGS[id] || (/\bpro\b/i.test(id) ? 'pro' : /\bflash\b/i.test(id) ? 'flash' : id || 'pro');
@@ -5659,20 +5708,16 @@
   function isProModel(m) {
     return modelShortTag(m) === 'pro';
   }
-  function modelWho(m) {
-    const id = String(m || '');
-    return MODEL_NAMES[id] || (isProModel(id) ? '小咪' : /\bflash\b/i.test(id) ? '小小咪' : id || '小咪');
-  }
   function syncModelUI() {
     modelRadios.forEach((el) => { el.checked = (el.value === S.model); });
     const isGpt = S.model === 'gpt-6.3-astra';
     const effortBox = $('gpt-effort-box');
     if (effortBox) effortBox.hidden = !isGpt;
     document.querySelectorAll('input[name="gpt-effort"]').forEach((el) => { el.checked = (el.value === S.gptReasoningEffort); });
-    if (modelTag) modelTag.textContent = modelWho(S.model);
+    if (modelTag) modelTag.textContent = S.model || 'deepseek-v4-pro';
     if (whoEl) {
-      whoEl.textContent = modelWho(S.model);
-      whoEl.title = '点一下切换模型（当前 ' + modelWho(S.model) + '）';
+      whoEl.textContent = '小咪';
+      whoEl.title = '点一下切换模型（当前 ' + (S.model || 'deepseek-v4-pro') + '）';
     }
     if (whoMenu) {
       whoMenu.querySelectorAll('button[data-model]').forEach((btn) => {
@@ -5705,7 +5750,7 @@
       await switchModel(el.value);
     });
   });
-  // 小雪糕的思考档位（只对 GPT 生效，pro/flash 不受影响）
+  // GPT 的思考档位（只对 GPT 生效，pro/flash 不受影响）
   document.querySelectorAll('input[name="gpt-effort"]').forEach((el) => {
     el.addEventListener('change', async () => {
       if (!el.checked) return;
@@ -5718,7 +5763,7 @@
         });
         if (!r.ok) throw new Error('http ' + r.status);
         S.gptReasoningEffort = v;
-        setStatus('小雪糕档位：' + v, false);
+        setStatus('GPT 档位：' + v, false);
       } catch (e) {
         setStatus('档位没保存成功', false);
       }
@@ -5726,7 +5771,7 @@
     });
   });
 
-  // 左上角名字：点一下弹出小框，选小咪 / 小小咪 / 小雪糕，模型跟着切
+  // 左上角名字：点一下弹出小框，选模型（只显示模型名），模型跟着切
   function closeWhoMenu() {
     if (whoMenu && !whoMenu.hidden) whoMenu.hidden = true;
   }

@@ -1674,3 +1674,10 @@ footer {
 .credit-code { display: block; padding: 5px 7px; font-size: 12px; font-family: Consolas, Menlo, monospace; background: #f5f3f0; border: 1px solid #e6e0d8; border-radius: 6px; color: #3a3a3a; user-select: all; cursor: text; word-break: break-all; }
 .gpt-effort { margin: 4px 0 6px 18px; padding-left: 8px; border-left: 2px solid #e8dccf; }
 .gpt-effort-label { display: block; font-size: 12px; color: #888; margin-bottom: 2px; }
+/* 聊天页顶部积分提醒条（手机/电脑都显示，低于阈值时出现） */
+.credit-warn { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: #fff1ef; border-bottom: 1px solid #f3c9c2; color: #b3261e; font-size: 13px; line-height: 1.4; }
+.credit-warn[hidden] { display: none; }
+.credit-warn span { flex: 1; min-width: 0; }
+.credit-warn button { flex: 0 0 auto; border: 1px solid #e0a39b; background: #fff; color: #b3261e; border-radius: 6px; padding: 3px 8px; font-size: 12px; cursor: pointer; }
+.sys-notice { background: #fff8e6; border-bottom-color: #f0dca8; color: #8a5a00; }
+.sys-notice button { border-color: #e2c27a; color: #8a5a00; }

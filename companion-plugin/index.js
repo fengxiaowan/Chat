@@ -135,6 +135,8 @@ const DEFAULT_TUNE = {
   // 屏幕指令「看屏」「截屏」的总开关。默认关：她看不见屏幕，也不会去拍。
   // 改 web/tune.json 里的这个值即时生效，不用重启（tune() 每次现读文件）。
   screenCmd: false,
+  // 中继 GPT 贵通道保护：检测到 GPT 被按 ~5 倍 token 计费时，自动切到 pro（小咪）顶着。默认开。
+  gptAutoFallback: true,
 }
 
 const MAX_STORED_MESSAGES = 4000
@@ -1676,6 +1678,7 @@ export function buildChatTail(o = {}) {
   if (o.factsStr) parts.push(o.factsStr)
   if (o.recallStr) parts.push('【下面是之前聊到、可能相关的旧事，自然就带一句，别生硬提】\n' + o.recallStr)
   if (o.backStr) parts.push(o.backStr)
+  if (o.stickyRecallText) parts.push(o.stickyRecallText)
   // 更早的「对方说的话」速览：让「刚聊过什么」始终隐约在，专治捡话头/非关键词的回头问。
   if (o.reelText) {
     parts.push('【再往前几天，对方跟你聊过这些（只是你自己心里有个数，对方不提就别主动提；对方说到相关的，你能顺着接上就行）】\n' + o.reelText)
@@ -1799,7 +1802,7 @@ export function buildTranscript(history) {
 // 摘要按「对方那句话的时间戳+内容哈希」缓存在 data/turn-summaries.json，换窗口也能复用。
 const GPT_TRANSCRIPT_KEEP_TURNS = 3
 const GPT_SUMMARY_MIN_MISSING = 3
-const GPT_SUMMARY_CHUNK = 8
+const GPT_SUMMARY_CHUNK = 6
 const GPT_SUMMARY_CONCURRENCY = 2
 const GPT_SUMMARY_URL = new URL('./data/turn-summaries.json', import.meta.url)
 
@@ -1866,7 +1869,9 @@ export async function buildGptTranscript(ctx, history) {
             messages: [{ role: 'user', content: [{ type: 'text', text: lines.join('\n') }] }],
             temperature: 0.2,
             // 必须显式给 low：不给时 flash 默认进推理模式，maxTokens 全被思考吃掉，输出为空。
-            maxTokens: 1500,
+            // 4000：pro 即使 low 档也会先花一截思考 token；1500 在 8 轮长对话上实测被截断（finish=length），
+            // 摘要解析失败 → 整轮退回原文 → transcript 暴涨到 9873 字（2026-12-20 05:17）。
+            maxTokens: 4000,
             reasoningEffort: 'low',
             signal: abort.signal,
           })) {
@@ -1899,13 +1904,20 @@ export async function buildGptTranscript(ctx, history) {
     lines.push(p + '对方：' + String(t.user.content || ''))
     for (const a of t.assistants) lines.push(p + '我：' + String(a.content || ''))
   }
+  const clip = (s, n) => {
+    const t = String(s || '').replace(/\s+/g, ' ').trim()
+    return t.length > n ? t.slice(0, n) + '…' : t
+  }
   for (const t of older) {
     const s = store[turnSummaryKey(t)]
+    const ts = formatTs(t.user.ts)
     if (s) {
-      const ts = formatTs(t.user.ts)
       lines.push((ts ? `[${ts}] ` : '') + '摘要 ' + s)
     } else {
-      pushTurn(t)
+      // 没摘要（生成失败/还没轮到）时不要把整轮原文全塞进去：05:17 那次 8 轮没摘要 +
+      // 12 轮锚点窗口 → transcript 9873 字，贵通道下 80 积分。压成一行、截短，留个印象就够。
+      const a = t.assistants.map((m) => String(m.content || '')).join(' ')
+      lines.push((ts ? `[${ts}] ` : '') + `对方：${clip(t.user.content, 140)}` + (a ? ` ｜ 我：${clip(a, 110)}` : ''))
     }
   }
   for (const t of keep) pushTurn(t)
@@ -3650,12 +3662,8 @@ export function recallIntent(query) {
   return expandAliases(terms)
 }
 
-// 关键词检索：按词出现次数和词长加权，而不是拿整句 bigram 撞运气。
-export function searchHistory(full, terms, { hits = 2, window = 2, excludeLast = true, withBounds = false, threadId = '' } = {}) {
-  const msgs = Array.isArray(full) ? full : []
-  // 聊天里最后一条通常就是「当前这句用户消息」，要排除；探索里传的是整份存档，不能排除。
-  const target = excludeLast ? msgs.slice(0, -1) : msgs
-  if (!target.length || !terms.length) return ''
+// 关键词检索打分（searchHistory 与「刚翻到过的旧事」共用）：按词出现次数和词长加权
+function scoreHistoryHits(target, terms) {
   const scored = []
   for (let i = 0; i < target.length; i++) {
     const c = target[i].content || ''
@@ -3675,15 +3683,30 @@ export function searchHistory(full, terms, { hits = 2, window = 2, excludeLast =
     // 对方原话比她自己复述更接近「当初那件事」，同分时优先
     if (score > 0) scored.push({ i, score: score + (target[i].role === 'user' ? 1 : 0) })
   }
-  if (!scored.length) return ''
   scored.sort((a, b) => b.score - a.score || a.i - b.i)
-  // 取分最高的几处，但避免取到几乎挨着的重复位置（同一段事没必要翻两遍）
+  return scored
+}
+
+// 取分最高的几处，但避免取到几乎挨着的重复位置（同一段事没必要翻两遍）
+function pickHistoryHits(scored, { hits = 2, window = 2 } = {}) {
   const picked = []
   for (const s of scored) {
     if (picked.length >= hits) break
     if (picked.some((p) => Math.abs(p.i - s.i) <= window * 6)) continue
     picked.push(s)
   }
+  return picked
+}
+
+// 关键词检索：按词出现次数和词长加权，而不是拿整句 bigram 撞运气。
+export function searchHistory(full, terms, { hits = 2, window = 2, excludeLast = true, withBounds = false, threadId = '' } = {}) {
+  const msgs = Array.isArray(full) ? full : []
+  // 聊天里最后一条通常就是「当前这句用户消息」，要排除；探索里传的是整份存档，不能排除。
+  const target = excludeLast ? msgs.slice(0, -1) : msgs
+  if (!target.length || !terms.length) return ''
+  const scored = scoreHistoryHits(target, terms)
+  if (!scored.length) return ''
+  const picked = pickHistoryHits(scored, { hits, window })
   const idx = new Set()
   for (const p of picked) {
     for (let j = Math.max(0, p.i - window); j <= Math.min(target.length - 1, p.i + window); j++) idx.add(j)
@@ -3727,8 +3750,83 @@ function backtrackBlock(full, query, opts = {}) {
   const body = searchHistory(full, terms, opts)
   if (!body) return ''
   const header = opts.header || '【你刚从以前的聊天记录里翻到这几句，可能和对方问的有关】'
-  const tail = opts.tail || '（这是翻出来的旧片段，可能不完整、也可能不是对方想的那次；不确定就直说记不清，别硬编。）'
+  const tail = opts.tail || '（这是翻出来的旧片段，可能不完整、也可能不是对方想的那次；不确定就直说记不清，别硬编。翻到的事之后几轮都算数，别过一轮又回头否认自己说过的话。）'
   return header + '\n' + body + '\n' + tail
+}
+
+// ---------- 刚翻到过的旧事：短期延续，防止下一轮看不到原文就自我否定 ----------
+// 召回的证据只出现在当轮尾巴里。下一轮没再触发召回，她就只看到自己上一轮说过的话，
+// 容易急着「澄清」「翻供」（2026-12-20 Skydive：上一轮说对了，下一轮却说「没有依据，是我说错了」）。
+// 把这一轮真正翻到的旧事（与 backStr 同一批命中）各压成很短的一行，接下来 15 分钟内的轮次
+// 继续带在动态尾巴里（约 100~180 字，不碰 system 前缀、不影响缓存；召回本身不常发生，代价很小）。
+const RECALL_STICKY_URL = new URL('./data/recall-sticky.json', import.meta.url)
+const RECALL_STICKY_TTL_MS = 15 * 60 * 1000
+const RECALL_STICKY_MAX = 2
+
+function clipSnippet(s, n) {
+  const t = String(s || '').replace(/\s+/g, ' ').trim()
+  return t.length > n ? t.slice(0, n) + '…' : t
+}
+
+export function loadRecallSticky() {
+  try {
+    const j = JSON.parse(readFileSync(RECALL_STICKY_URL, 'utf8'))
+    const items = Array.isArray(j) ? j : (Array.isArray(j && j.items) ? j.items : [])
+    const now = Date.now()
+    return items.filter((x) => x && x.text && now - Number(x.at || 0) < RECALL_STICKY_TTL_MS)
+  } catch { return [] }
+}
+
+function saveRecallSticky(items) {
+  try { writeFileSync(RECALL_STICKY_URL, JSON.stringify(items.slice(-RECALL_STICKY_MAX))) } catch {}
+}
+
+// 从原文回溯池里取「与 backStr 同一批命中」（最多 2 条），每条压成一行
+export function stickyFromBacksearch(pool, terms) {
+  const target = Array.isArray(pool) ? pool.slice(0, -1) : []
+  if (!target.length || !Array.isArray(terms) || !terms.length) return null
+  const scored = scoreHistoryHits(target, terms)
+  if (!scored.length) return null
+  const picked = pickHistoryHits(scored, { hits: 2, window: 1 })
+  const lines = []
+  for (const p of picked) {
+    // 同一个命中位置若旁边有对方原话，优先用对方原话
+    let m = target[p.i]
+    if (m && m.role !== 'user') {
+      const near = [target[p.i - 1], target[p.i + 1]].find((x) => x && x.role === 'user' && x.ts && m.ts && Math.abs(Number(x.ts) - Number(m.ts)) < 5 * 60 * 1000)
+      if (near) m = near
+    }
+    if (!m) continue
+    const ts = formatTs(m.ts) || ''
+    const line = `${ts ? '[' + ts + '] ' : ''}${m.role === 'user' ? '对方' : '你'}：${clipSnippet(m.content, 70)}`
+    if (!lines.includes(line)) lines.push(line)
+  }
+  if (!lines.length) return null
+  return { text: lines.join('\n') }
+}
+
+// 只翻到了事件卡（没有原文）时，用最相关的那张卡压一行
+export function stickyFromRecall(recall) {
+  const e = Array.isArray(recall) ? recall.find((x) => x && (x.theme || x.content)) : null
+  if (!e) return null
+  const ts = formatTs(e.ts) || ''
+  const body = clipSnippet([e.theme, e.content].filter(Boolean).join('：'), 80)
+  return { text: `${ts ? '[' + ts + '] ' : ''}${body}` }
+}
+
+// 本轮翻到的旧事记一条；返回「前几轮翻到、现在仍然作数」的提示块（不含本轮刚写入的，避免重复）
+export function rememberRecallSticky(entry, turnStart) {
+  const now = Date.now()
+  let items = loadRecallSticky()
+  if (entry && entry.text) {
+    items = items.filter((x) => x.text !== entry.text)
+    items.push({ at: now, text: entry.text })
+    saveRecallSticky(items)
+  }
+  const prev = items.filter((x) => Number(x.at || 0) < turnStart)
+  if (!prev.length) return ''
+  return '【你前几轮从旧记录里翻到过的旧事（这轮没再附原文，但它仍然算数；对方没纠正就别自己回头否定）】\n' +
+    prev.map((x) => String(x.text).split('\n').map((l) => `· ${l}`).join('\n')).join('\n')
 }
 
 // ---------- 模型 ----------
@@ -4388,6 +4486,64 @@ function parseUsageLog() {
     out.push({ ms, model: m[2], prompt: +m[3], hit: +m[4], miss: +m[5], credit: +m[6] })
   }
   return out
+}
+// ---------- 中继 GPT 通道计费监测：识别「贵通道」并自动降级到 pro ----------
+// 2026-12-20 实测：中继给 gpt-6.3-astra 有两条上游，其中一条把 token 数按约 5 倍报
+// （03:03~03:29 约 4.3 倍；04:44~05:17 5.4~6.2 倍，同一份输入 1.1~1.8 万字报成 7~9.8 万 token，
+//  连缓存命中都从 7040 变成 41600；05:21 起又恢复 1.04 倍）。这不是我们发多了，但每轮要扣 48~80 积分。
+// 这里用 server.log 的 usage 行（带 trLen/usrLen = 我们实际发出的字符数）算「实际 token / 预期 token」，
+// 超过阈值就认定最近这次走了贵通道：本轮/后续先用 pro（小咪）顶着，并把设置里的模型切到 pro，避免继续被扣。
+const GPT_CHANNEL_STATE_URL = new URL('./data/gpt-channel.json', import.meta.url)
+const GPT_ANOMALY_RATIO = 1.8              // prompt token ÷ 预估正常 token 超过这个倍数 = 贵通道
+const GPT_ANOMALY_FRESH_MS = 20 * 60 * 1000 // 最近一次贵通道记录多久内还算「还在贵窗口」
+
+function parseGptUsageTail() {
+  let text = ''
+  try { text = readFileSync(SERVER_LOG_URL, 'utf8') } catch { return null }
+  if (text.length > 400000) text = text.slice(-400000)
+  const re = /^\[(\d{4}-\d{2}-\d{2}T[^\]]+)\] usage model=gpt-6\.3-astra prompt=(\d+) hit=(\d+) miss=(\d+) credit=([\d.]+) sys=\w+ tr=\w+ trLen=(\d+) usrLen=(\d+)/
+  let last = null
+  for (const line of text.split(/\r?\n/)) {
+    const m = line.match(re)
+    if (!m) continue
+    const ms = Date.parse(m[1])
+    if (!Number.isFinite(ms)) continue
+    last = { ms, prompt: +m[2], hit: +m[3], miss: +m[4], credit: +m[5], trLen: +m[6], usrLen: +m[7] }
+  }
+  return last
+}
+function loadGptChannelState() {
+  try { return JSON.parse(readFileSync(GPT_CHANNEL_STATE_URL, 'utf8')) || {} } catch { return {} }
+}
+function saveGptChannelState(s) {
+  try { writeFileSync(GPT_CHANNEL_STATE_URL, JSON.stringify(s)) } catch {}
+}
+// 正常：prompt ≈ 7.2k（system 缓存段 + 固定开销）+ 0.9 × usrLen（实测 0.95~1.05 倍）
+export function gptAnomalyRatio(prompt, usrLen) {
+  const expected = 7200 + 0.9 * Number(usrLen || 0)
+  return +(Number(prompt || 0) / Math.max(1, expected)).toFixed(2)
+}
+// 读完最新一条 GPT usage，评估是不是贵通道；有新记录才更新状态
+export function refreshGptChannelState() {
+  const st = loadGptChannelState()
+  const rec = parseGptUsageTail()
+  if (!rec || rec.ms <= Number(st.lastMs || 0)) return st
+  const ratio = gptAnomalyRatio(rec.prompt, rec.usrLen)
+  st.lastMs = rec.ms
+  st.at = rec.ms
+  st.ratio = ratio
+  st.prompt = rec.prompt
+  st.usrLen = rec.usrLen
+  st.credit = rec.credit
+  st.anomaly = ratio >= GPT_ANOMALY_RATIO
+  saveGptChannelState(st)
+  return st
+}
+// 贵通道状态是否「还在窗口内」；在则返回状态，否则 null
+export function gptChannelAnomalyFresh() {
+  const st = loadGptChannelState()
+  if (st && st.anomaly && Date.now() - Number(st.at || 0) < GPT_ANOMALY_FRESH_MS) return st
+  return null
 }
 // 每来一条新的用户消息就把上一轮结算掉：上一轮消耗 = 上次发言到这次发言之间所有模型调用之和
 // （含那一轮的聊天 + 后台 flash 提取/压缩）。
@@ -5330,6 +5486,8 @@ async function chat(ctx, req, res) {
   // 主动回忆 + 原文回溯
   const mem = loadMemory()
   const lastUser = [...full].reverse().find((m) => m.role === 'user')
+  // 本轮开始的时刻：用来区分「这一轮刚翻到的旧事」和「前几轮翻到、这轮仍该记得的」
+  const turnStart = Date.now()
 
   // 显式指令：看屏 / 截屏。她看屏幕的唯一入口就在这里——
   // 没说过就什么都不做，连一张缩略图都不拍。
@@ -5408,6 +5566,7 @@ async function chat(ctx, req, res) {
   // 何时才去翻全文：对方明确在让我回忆，或者事件卡命中了但内容明显残缺。
   // 其余情况一律不搜，避免每句话都去翻旧账。
   let backStr = ''
+  let backSticky = null
   if (lastUser) {
     // 1) 取「全量存档」作为检索池（前端只发最近几十条，翻旧账必须用全量）
     const stored = loadCurrent()
@@ -5458,6 +5617,7 @@ async function chat(ctx, req, res) {
           ? '【对方像是在接之前的旧话头，你顺着自己记得的旧事翻到了这几句——看看能不能接上他说的那件事】'
           : undefined,
       })
+      if (backStr) { try { backSticky = stickyFromBacksearch(poolWithCurrent, finalTerms) } catch {} }
     }
   }
   // 归纳层：把搜到的碎片读成一段连贯记忆。对方明确在回忆时才做，且按主题词缓存。
@@ -5489,7 +5649,30 @@ async function chat(ctx, req, res) {
       })()
     }
   }
-  const { provider, model } = selection(ctx, cfg)
+  // 把这一轮真正翻到的旧事压成一小条，接下来几轮继续带在尾巴里（防下一轮看不到原文就翻供）
+  let stickyRecallText = ''
+  try {
+    const stickyEntry = backSticky || (!backStr && recall.length ? stickyFromRecall(recall) : null)
+    stickyRecallText = rememberRecallSticky(stickyEntry, turnStart)
+  } catch {}
+  const sel = selection(ctx, cfg)
+  const provider = sel.provider
+  let model = sel.model
+  // 中继 GPT 贵通道保护：最近一次 GPT 请求走的是贵通道（约 5 倍 token）且还在窗口内 →
+  // 这一轮先用 pro（小咪）顶，并把设置里的模型切到 pro，避免再被扣 50~80 积分。
+  let gptFallbackNotice = ''
+  if (isGptModel(model) && cfg.gptAutoFallback !== false) {
+    try {
+      refreshGptChannelState()
+      const st = gptChannelAnomalyFresh()
+      if (st) {
+        model = 'deepseek-v4-pro'
+        const when = new Date(st.at).toLocaleTimeString('zh-CN', { hour12: false, hour: '2-digit', minute: '2-digit' })
+        gptFallbackNotice = `中继的 GPT 通道此刻按约 ${Math.round(st.ratio)} 倍 token 计费（${when} 那条花了 ${Number(st.credit || 0).toFixed(1)} 积分），这轮先由 deepseek-v4-pro 代回；等通道恢复后再切回 gpt-6.3-astra。`
+        try { writeTune({ model }) } catch {}
+      }
+    } catch {}
+  }
   // 积分看板：每条新的用户消息 = 新一轮开始，先把上一轮的花费结算进 ledger
   try { rollCreditRound(model) } catch {}
   // 低于阈值提醒：每轮顺手看一眼余额（走 45s 缓存，不额外消耗积分）
@@ -5563,6 +5746,7 @@ async function chat(ctx, req, res) {
 
   openSse(res)
   sse(res, { type: 'info', provider, model, sent: history.length, limit: cfg.historyTurns, imgs: imgHashes })
+  if (gptFallbackNotice) sse(res, { type: 'notice', text: gptFallbackNotice, model })
 
   // 看屏 / 截屏在这里执行：SSE 已经开了，客户端能立刻收到「她在看」的信号。
   // 代价是回复要晚 0.5~1.2 秒开始吐字，换来的是「她在看」这件事有可见的回执。
@@ -5662,7 +5846,7 @@ async function chat(ctx, req, res) {
         // 静态前缀尾部：facts/memo/探索经历（少变）→ notes（每 5 轮可能变，放最后只断自己）
         const sysText = buildStaticSystem(memory, [factsStaticStr, memoTextSys, tripsText].filter(Boolean).join('\n\n'), { model })
         const tailText = buildChatTail({
-          history, recallStr, backStr, factsStr, reelText: reelForUse, docText, shelfMemory,
+          history, recallStr, backStr, stickyRecallText, factsStr, reelText: reelForUse, docText, shelfMemory,
           screenBlock, digestText,
           gameText: gameBlock(game),
           memoText: memoTextTail,
@@ -5692,7 +5876,7 @@ async function chat(ctx, req, res) {
               t: tNow, model,
               sys: sysText.length, tr: transcriptText.length, tail: tailText.length,
               memo: memoTextSys.length, memoFull: memoTextTail.length, factsStatic: factsStaticStr.length, factsDyn: factsStr.length,
-              recall: recallStr.length, back: backStr.length,
+              recall: recallStr.length, back: backStr.length, sticky: stickyRecallText.length,
               reel: (reelForUse || '').length, doc: (docText || '').length, shelf: (shelfMemory || '').length,
               quote: quoteContextText.length, history: history.length,
               imgs: imgMeta.length, imgChars,
@@ -5881,6 +6065,19 @@ async function chat(ctx, req, res) {
         }
       } catch {}
     }
+    // 中继 GPT 贵通道事后检查：这一轮走了 GPT，就看刚写进日志的 usage 是否异常（约 5 倍 token）；
+    // 是则当场提醒，并把设置切到 pro，下一轮起小咪代回，避免后面每轮 50~80 积分。
+    try {
+      if (isGptModel(model) && cfg.gptAutoFallback !== false) {
+        const st = refreshGptChannelState()
+        if (st && st.anomaly && Number(st.at || 0) > turnStart) {
+          const totalChars = Math.round((Number(st.usrLen || 0) + 5165) / 100) / 100
+          const msg = `刚才这条走了中继的贵通道：我们实际只发了约 ${totalChars} 万字，却按 ${st.prompt} token 计费（约 ${Math.round(st.ratio)} 倍），扣了 ${Number(st.credit || 0).toFixed(1)} 积分。已自动切到 deepseek-v4-pro 顶着，等通道恢复后再切回 gpt-6.3-astra。`
+          sse(res, { type: 'notice', text: msg, model: 'deepseek-v4-pro' })
+          try { writeTune({ model: 'deepseek-v4-pro' }) } catch {}
+        }
+      }
+    } catch {}
     sse(res, { type: 'done' })
     if (!res.writableEnded) res.end()
   }

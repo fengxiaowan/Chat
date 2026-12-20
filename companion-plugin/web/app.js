@@ -4871,9 +4871,46 @@
     input.style.height = 'auto';
     input.style.height = Math.min(input.scrollHeight, 120) + 'px';
   }
+  // 语音输入时，微信识别完新的一段偶尔会把它插到已有文字中间（插入点不是末尾），
+  // 导致语序错乱。这里在语音期间兜底：只要是「纯插入且插在中间」，就把插入的那段挪到末尾。
+  // 不是纯插入（含删除/替换）或正在输入法组合时一律不动，避免干扰正常编辑。
+  let lastInputValue = input.value;
+  function fixVoiceOrder(prev, cur, caret) {
+    if (!(toggled || holdActive)) return null;
+    if (!prev || cur.length <= prev.length) return null;
+    const d = cur.length - prev.length; // 本次新增的字数
+    const okAt = (p) => p >= 0 && p <= prev.length &&
+      cur.slice(0, p) === prev.slice(0, p) && cur.slice(p + d) === prev.slice(p);
+    // 先按光标位置反推插入点（粘贴后光标一般在插入内容末尾，最准）
+    let p = -1;
+    if (typeof caret === 'number' && caret >= d && caret <= cur.length) {
+      const cand = caret - d;
+      if (cand < prev.length && okAt(cand)) p = cand;
+    }
+    // 兜底：找最长公共前缀
+    if (p < 0) {
+      let k = 0;
+      while (k < prev.length && prev[k] === cur[k]) k += 1;
+      if (okAt(k)) p = k;
+    }
+    if (p < 0 || p >= prev.length) return null; // 不是纯插入，或本来就在末尾
+    const inserted = cur.slice(p, p + d);
+    return { value: prev + inserted, caret: cur.length };
+  }
   // 打了字就立刻退出「继续」的上膛状态——哪怕只是敲了一个空格，
   // 也说明这个人是有意在做事的，不是在误碰。
-  input.addEventListener('input', () => { autosize(); disarm(); });
+  input.addEventListener('input', (ev) => {
+    const prev = lastInputValue;
+    if (!(ev && ev.isComposing)) {
+      const fixed = fixVoiceOrder(prev, input.value, input.selectionStart);
+      if (fixed) {
+        input.value = fixed.value;
+        try { input.setSelectionRange(fixed.caret, fixed.caret); } catch {}
+      }
+    }
+    lastInputValue = input.value;
+    autosize(); disarm();
+  });
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
       e.preventDefault();
@@ -4892,6 +4929,9 @@
   //
   // 250ms 阈值 + 6px 位移判定：拖选文字时鼠标一定在动，动了就不该弹语音。
   // 只对鼠标生效：触屏长按本来就是选词手势，接管了反而坏事。
+  // 长按输入框说话暂时隐藏：平时用不到，而且按住时容易误触、影响编辑输入框。
+  // 麦克风按钮和点右下角背景说话仍然保留；以后想恢复把这里改成 true 即可。
+  const VOICE_HOLD_ENABLED = false;
   const HOLD_MS = 250;
   const MOVE_TOLERANCE = 6;
   const composeEl = document.querySelector('.compose');
@@ -4906,6 +4946,7 @@
   let suppressHoldOnce = false; // 刚被"点别处"中断，这一次点击别再触发长按
 
   function startTap() {
+    lastInputValue = input.value;
     input.focus();   // 焦点必须先在输入框，否则识别结果只能落进剪贴板
     voiceKey('tap').then((r) => {
       if (!r || !r.ok) return;
@@ -4952,6 +4993,7 @@
   }
 
   input.addEventListener('pointerdown', (e) => {
+    if (!VOICE_HOLD_ENABLED) return;
     if (DEL.on) return;
     if (suppressHoldOnce) { suppressHoldOnce = false; return; }
     if (e.pointerType !== 'mouse' || e.button !== 0) return;

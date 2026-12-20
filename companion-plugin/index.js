@@ -169,17 +169,15 @@ function threadMaxMessages() {
   return 4000
 }
 
-// 不带【到边界了】段的模型：flash（小小咪）以及 gpt（小雪糕）
+// 【到边界了】段：目前对所有模型都先隐藏（pro/flash/gpt 三者统一，2026-12-20）。
+// 以后想恢复给 pro 用，把这里改回按模型判断即可。
 const NO_BOUNDARY_MODELS = new Set(['gpt-6.3-astra'])
 const CHAT_MODELS = new Set(['deepseek-flash', 'deepseek-v4-pro', ...NO_BOUNDARY_MODELS])
 function modelHasBoundarySection(model) {
-  const m = String(model || '').trim()
-  if (/flash/i.test(m)) return false
-  if (NO_BOUNDARY_MODELS.has(m.toLowerCase())) return false
-  return true
+  return false
 }
 
-// 小雪糕（GPT）专用开关：它按 token 计费且用户消息吃不到缓存，提示词按「不重复、不常驻」裁剪。
+// 判断是否 GPT（小雪糕）模型：思考档位、贵通道保护、辅助调用降级等仍只对它生效。
 function isGptModel(model) {
   const m = String(model || '').trim().toLowerCase()
   return m === 'gpt-6.3-astra' || /gpt|astra/.test(m)
@@ -197,8 +195,8 @@ function reasoningEffortFor(model, cfg) {
   return v || 'high'
 }
 
-// 按模型裁剪 prompt.md：pro 全量；flash / gpt 摘【到边界了】；gpt 再摘掉与常驻事实重复的
-// 【名字和模型】、把三条 emoji 规则并成一条。
+// 按模型裁剪 prompt.md：flash / gpt 摘【到边界了】（pro 保留）；所有模型都摘掉与常驻事实
+// 重复的【名字和模型】、把三条 emoji 规则并成一条（精简输入，对所有模型通用）。
 function promptTextFor(model) {
   let text
   try { text = read('prompt.md') } catch { return FALLBACK_PROMPT }
@@ -208,15 +206,13 @@ function promptTextFor(model) {
     if (!modelHasBoundarySection(m)) {
       text = text.replace(/\n+【到边界了】[\s\S]*?(?=\n\n【|$)/, '')
     }
-    if (isGptModel(m)) {
-      // 名字与模型已常驻在 facts.json 的核心事实里，不重复发
-      text = text.replace(/\n+【名字和模型】[\s\S]*?(?=\n\n【|$)/, '')
-      // 三条 emoji 规则并成一条
-      text = text.replace(
-        /· 不用 emoji 表达式方脸。[^\n]*\n· 不用华为手机显示不出来的 emoji：[^\n]*\n· 想表达情绪时，用颜文字和口癖代替 emoji[^\n]*/,
-        '· 不发 emoji（尤其 😅🤣😂😭🙃😬🥲，以及华为显示不出的 🫠🥹🪿🫡 这类）；想表达情绪用颜文字和口癖。'
-      )
-    }
+    // 名字与模型已常驻在 facts.json 的核心事实里，不重复发
+    text = text.replace(/\n+【名字和模型】[\s\S]*?(?=\n\n【|$)/, '')
+    // 三条 emoji 规则并成一条
+    text = text.replace(
+      /· 不用 emoji 表达式方脸。[^\n]*\n· 不用华为手机显示不出来的 emoji：[^\n]*\n· 想表达情绪时，用颜文字和口癖代替 emoji[^\n]*/,
+      '· 不发 emoji（尤其 😅🤣😂😭🙃😬🥲，以及华为显示不出的 🫠🥹🪿🫡 这类）；想表达情绪用颜文字和口癖。'
+    )
   } catch {}
   return text
 }
@@ -1634,7 +1630,7 @@ const ASK_PASTE_BLOCK = `\n\n【有的网页你自己打不开，可以请对方
 //   user 开头 = transcript（锚点窗口，桶内只往后追加，旧行一字不改）
 //   user 结尾 = 每轮都变的动态块（时间、时间认知、状态、回忆、速览、文档、引用、重生成……）
 // 注意：别把任何每轮会变的东西放回 system 或 transcript 开头，否则后面整段都跟着失效。
-// GPT（小雪糕）用的压缩版：只保留触发标记和一行用法，细节省掉。
+// 精简版说明块（所有模型通用）：只保留触发标记和一行用法，细节省掉。
 const EXPLORE_PROMPT_BLOCK_GPT = `\n\n【出门探索】真想自己去查一件事时，单独一行写「探索：具体问题」（只写一个问题，一句话，别写空话）。这只是提议，对方点确认才出发；没有真想看的就正常聊，别每轮都提。`
 const ASK_PASTE_BLOCK_GPT = `\n\n【请对方帮你打开网页】遇到打不开的网站（要登录、反爬、付费墙），单独一行写「请贴：完整网址 | 为什么想看」。能自己 fetch 到的就别请人贴。`
 const MEMO_STUB_GPT = '【便签】你们有一张共用的便签纸；聊到便签或纸上的内容时，系统会把纸上的字给你看。'
@@ -1652,13 +1648,11 @@ export function buildStaticSystem(notes, extra = '', opts = {}) {
   // notes 每 5 轮可能被提取更新，放最后让它只断自己；extra 里的 facts/memo 改动较少，放它前面。
   let model = opts && opts.model
   if (!model) { try { model = tune().model } catch { model = '' } }
-  const gpt = isGptModel(model)
   const base = promptTextFor(model).replace('{memory}', '').replace(/\n{3,}/g, '\n\n').trimEnd()
   const tail = [TIME_RULES_BLOCK, GAME_FALLBACK_BLOCK, extra, memoryBlock(notes), END_INSTRUCTION]
     .filter(Boolean).join('\n\n')
-  const blocks = gpt
-    ? EXPLORE_PROMPT_BLOCK_GPT + ASK_PASTE_BLOCK_GPT
-    : EXPLORE_PROMPT_BLOCK + ASK_PASTE_BLOCK
+  // 精简版说明块（只留触发标记和一行用法）：所有模型通用，细节不重复塞给模型
+  const blocks = EXPLORE_PROMPT_BLOCK_GPT + ASK_PASTE_BLOCK_GPT
   return base + blocks + '\n\n' + tail
 }
 
@@ -1797,8 +1791,8 @@ export function buildTranscript(history) {
   return lines.join('\n')
 }
 
-// ---------- GPT（小雪糕）专用：对话记录交给 flash 压缩 ----------
-// GPT 的用户消息每轮全价计费（吃不到缓存），所以保留最近几轮原文，更早的轮次压成一行摘要。
+// ---------- 对话记录压缩（所有模型通用；原名 GPT 专用，2026-12-20 推广到 pro/flash） ----------
+// 保留最近几轮原文，更早的轮次压成一行摘要：减少输入长度（GPT 用户消息吃不到缓存，pro/flash 也省）。
 // 摘要按「对方那句话的时间戳+内容哈希」缓存在 data/turn-summaries.json，换窗口也能复用。
 const GPT_TRANSCRIPT_KEEP_TURNS = 3
 const GPT_SUMMARY_MIN_MISSING = 3
@@ -1854,10 +1848,10 @@ export async function buildGptTranscript(ctx, history) {
           const a = t.assistants.map((m) => String(m.content || '').replace(/\s+/g, ' ')).join(' ').slice(0, 260)
           return `#${i + 1} 对方：${u}` + (a ? `\n   我：${a}` : '')
         })
-        // 摘要改用 pro：flash 即使 reasoningEffort=low 也会把 maxTokens 全花在思考上，
+        // 摘要固定用 pro（summarySelection）：flash 即使 reasoningEffort=low 也会把 maxTokens 全花在思考上，
         // 真实聊天记录（每条几百字）3 轮就能思考到 1000 token 还吐不出正文；
-        // pro 同样 low 档 8 轮约 5 秒、约 2 积分，能稳定返回 JSON。省下的 GPT 未命中 token 远大于这点花费。
-        const sel = auxVoiceSelection(tune())
+        // pro 同样 low 档 8 轮约 5 秒、约 2 积分，能稳定返回 JSON。省下的未命中 token 远大于这点花费。
+        const sel = summarySelection(tune())
         let out = ''
         const abort = new AbortController()
         const timer = setTimeout(() => { try { abort.abort() } catch {} }, 12000)
@@ -3850,6 +3844,22 @@ function auxVoiceSelection(cfg) {
   return { provider, model }
 }
 
+// 棋局（五子棋 / 井字棋）的心声与收尾话：默认走 flash，便宜快，不占主模型的贵通道。
+// 可在 tune.json 里设 gameModel 覆盖（如 deepseek-v4-pro）。
+function gameVoiceSelection(cfg) {
+  const provider = (cfg && cfg.provider) || 'deepseek-account'
+  const model = (cfg && cfg.gameModel) ? String(cfg.gameModel) : 'deepseek-flash'
+  return { provider, model }
+}
+
+// 对话记录摘要用的模型：固定走便宜的 pro，不用当前聊天模型（否则切到 gemini/flash 时
+// 会让贵且慢的聊天模型自己去做摘要）。可用 tune.json 的 summaryModel 覆盖。
+function summarySelection(cfg) {
+  const provider = (cfg && cfg.provider) || 'deepseek-account'
+  const model = (cfg && cfg.summaryModel) ? String(cfg.summaryModel) : 'deepseek-v4-pro'
+  return { provider, model }
+}
+
 // 探索汇报用的模型：始终用当前聊天模型（GPT 模式下探索步骤给 pro，最后一步汇报回到 GPT 整合说话）
 function exploreReportSelection(cfg) {
   const provider = (cfg && cfg.provider) || 'deepseek-account'
@@ -5677,20 +5687,21 @@ async function chat(ctx, req, res) {
   try { rollCreditRound(model) } catch {}
   // 低于阈值提醒：每轮顺手看一眼余额（走 45s 缓存，不额外消耗积分）
   try { checkCreditAlertSoon() } catch {}
-  // 小雪糕（GPT）专用裁剪：常驻事实只留核心、主题事实按触发词给；便签也按需给。
-  // 其他模型（pro/flash）完全走原逻辑。
-  const gptMode = isGptModel(model)
+  // 精简输入（所有模型通用，pro/flash/gpt 一样）：不是非必要的就不给模型看，或只看精简版。
+  // 常驻事实只留核心、主题事实按触发词给；便签按需给；探索经历/速览缩短；旧对话压成摘要。
+  // 想恢复「全部常驻」的旧行为，可在 tune.json 里设 leanInput: false。
+  const leanInput = cfg.leanInput !== false
   // 旧的关键词注入 + 新的 L0 词条层：常驻事实（几乎不变）放进静态 system 吃缓存；
   // 关键词 + 敏感词条（跟当前这句话有关）留在动态尾巴。
   const factsParts = lastUser
-    ? factsPartsForMessage(lastUser.content, { splitTopics: gptMode })
+    ? factsPartsForMessage(lastUser.content, { splitTopics: leanInput })
     : { normal: '', sensitive: '', topics: '' }
   const factsStaticStr = factsParts.normal
-  const factsStr = [factsBlock(gptMode ? 20 : 40), factsParts.sensitive, gptMode ? factsParts.topics : ''].filter(Boolean).join('\n\n')
-  // 便签：GPT 模式平时只给一句提示，聊到便签/纸上的事（或她上一句刚提过）才给全文
+  const factsStr = [factsBlock(leanInput ? 20 : 40), factsParts.sensitive, leanInput ? factsParts.topics : ''].filter(Boolean).join('\n\n')
+  // 便签：平时只给一句提示，聊到便签/纸上的事（或她上一句刚提过）才给全文
   const MEMO_CUE_RE = /便签|纸条|那张纸|这张纸|纸上|纸上面|写在纸|写上去|留言|记在纸/
   let memoCue = true
-  if (gptMode) {
+  if (leanInput) {
     const lastAsst = [...full].reverse().find((m) => m && m.role === 'assistant')
     const probe = String((lastUser && lastUser.content) || '') + '\n' + String((lastAsst && lastAsst.content) || '')
     memoCue = MEMO_CUE_RE.test(probe)
@@ -5784,6 +5795,31 @@ async function chat(ctx, req, res) {
   const roundReply = []
   // 联动身体时，主模型会在回复里塞隐藏标记；用它把标记从气泡流里剥掉并记录代码。
   const cleaner = bodySync ? directiveCleaner() : null
+  // 模型偶尔会把自创的颜文字写成西里尔乱码（如「адий」）。提示词里已禁用，这里再做一层
+  // 兜底：流式输出时即使这个词被拆在两个 chunk 里，也能整段剥掉，不进气泡也不进历史。
+  const BAD_KAOMOJI = ['адий']
+  const badKaomojiFilter = (() => {
+    const prefixes = new Set()
+    const maxLen = Math.max(...BAD_KAOMOJI.map((w) => w.length))
+    for (const w of BAD_KAOMOJI) for (let k = 1; k < w.length; k += 1) prefixes.add(w.slice(0, k))
+    let buf = ''
+    const strip = (t) => { for (const w of BAD_KAOMOJI) t = t.split(w).join(''); return t }
+    return {
+      push(s) {
+        buf = strip(buf + String(s || ''))
+        let hold = 0
+        for (let k = Math.min(buf.length, maxLen - 1); k >= 1; k -= 1) {
+          if (prefixes.has(buf.slice(-k))) { hold = k; break }
+        }
+        if (hold) { const out = buf.slice(0, -hold); buf = buf.slice(-hold); return out }
+        const out = buf
+        buf = ''
+        return out
+      },
+      finish() { const out = strip(buf); buf = ''; return out },
+    }
+  })()
+
   const emit = (bubble) => {
     count += 1
     if (bubble) roundReply.push(bubble)
@@ -5816,10 +5852,10 @@ async function chat(ctx, req, res) {
     sse(res, { type: 'thinking' })
   }, HEARTBEAT_MS)
 
-  // GPT：对话记录先用 flash 压缩（最近几轮保留原文），只算一次，重试时复用
-  let gptTranscript = ''
-  if (gptMode) {
-    try { gptTranscript = await buildGptTranscript(ctx, history) } catch { gptTranscript = '' }
+  // 对话记录压缩：最近几轮保留原文，更早的轮次压成摘要（所有模型通用），只算一次，重试时复用
+  let leanTranscript = ''
+  if (leanInput) {
+    try { leanTranscript = await buildGptTranscript(ctx, history) } catch { leanTranscript = '' }
   }
 
   try {
@@ -5831,18 +5867,18 @@ async function chat(ctx, req, res) {
       try {
         // 缓存友好拼装：system 只放静态内容；user 消息 = transcript（锚点追加）+ 动态尾巴。
         // 重试（同一个 for 循环里的第二次 attempt）内容完全一致，正好能吃到上一次的缓存。
-        const transcriptText = gptTranscript || buildTranscript(history)
+        const transcriptText = leanTranscript || buildTranscript(history)
         const drawingNote = drawingImage
           ? '【注意】对方把画板上的涂鸦发给你看了，图在这条消息的附件里。这是一张随手画的简笔画，可能很粗糙。聊到画的内容时：\n· 先照图里真实看到的说（有几条线、几个形状、大概在什么位置）。\n· 然后用「看起来像……」的方式猜，允许说「像花」「像猫」但别下死结论。\n· 看不清或完全没认出来，就直说「我有点看不清」，绝不许编造图里根本没有的东西。'
           : ''
         const memoFullText = memoBlock(memo)
-        // GPT：便签平时只留一句提示（常驻），真聊到便签才把全文放尾巴。
+        // 便签平时只留一句提示（常驻），真聊到便签才把全文放尾巴。
         // 注意提示句要常驻不变（聊到便签时也不摘掉），否则 system 哈希变化会打断缓存。
-        const memoTextSys = gptMode ? MEMO_STUB_GPT : memoFullText
-        const memoTextTail = gptMode && memoCue ? memoFullText : ''
+        const memoTextSys = leanInput ? MEMO_STUB_GPT : memoFullText
+        const memoTextTail = leanInput && memoCue ? memoFullText : ''
         let tripsText = ''
-        try { tripsText = exploreTripsBrief(gptMode ? 3 : 6, gptMode ? 36 : 70) } catch {}
-        const reelForUse = gptMode && reelText ? String(reelText).split('\n').slice(-6).join('\n') : reelText
+        try { tripsText = exploreTripsBrief(leanInput ? 3 : 6, leanInput ? 36 : 70) } catch {}
+        const reelForUse = leanInput && reelText ? String(reelText).split('\n').slice(-6).join('\n') : reelText
         // 静态前缀尾部：facts/memo/探索经历（少变）→ notes（每 5 轮可能变，放最后只断自己）
         const sysText = buildStaticSystem(memory, [factsStaticStr, memoTextSys, tripsText].filter(Boolean).join('\n\n'), { model })
         const tailText = buildChatTail({
@@ -5930,9 +5966,12 @@ async function chat(ctx, req, res) {
           for await (const chunk of ctx.llm.stream(options)) {
             lastActivity = Date.now()
             if (isText(chunk)) {
-              rawAll += chunk.text
-              const piece = cleaner ? cleaner.push(chunk.text) : chunk.text
-              if (piece) for (const b of splitter.push(piece)) emit(b)
+              const clean = badKaomojiFilter.push(chunk.text)
+              if (clean) {
+                rawAll += clean
+                const piece = cleaner ? cleaner.push(clean) : clean
+                if (piece) for (const b of splitter.push(piece)) emit(b)
+              }
             } else if (chunk && chunk.type === 'finish' && chunk.reason) {
               if (chunk.reason.kind === 'error') {
                 sse(res, { type: 'error', message: friendlyError((chunk.reason.failure && chunk.reason.failure.message) || '模型出错了') })
@@ -5954,6 +5993,7 @@ async function chat(ctx, req, res) {
           }
           break
         }
+        { const restBad = badKaomojiFilter.finish(); if (restBad) { rawAll += restBad; const piece = cleaner ? cleaner.push(restBad) : restBad; if (piece) for (const b of splitter.push(piece)) emit(b) } }
         if (cleaner) { const rest = cleaner.finish(); if (rest) for (const b of splitter.push(rest)) emit(b) }
         for (const b of splitter.flush()) emit(b)
         if (tail) {
@@ -6314,7 +6354,7 @@ async function tictactoeMove(ctx, req, res, body) {
   const cfg = tune()
   const memory = cleanNotes(body && body.notes)
   const history = normMessages(body && body.messages).slice(-cfg.historyTurns)
-  const { provider, model } = auxVoiceSelection(cfg)
+  const { provider, model } = gameVoiceSelection(cfg)
 
   const critical = criticalCell(board)
   const criticalHint = critical
@@ -6396,7 +6436,7 @@ async function gomokuMove(ctx, req, res, body) {
   const cfg = tune()
   const memory = cleanNotes(body && body.notes)
   const history = normMessages(body && body.messages).slice(-cfg.historyTurns)
-  const { provider, model } = auxVoiceSelection(cfg)
+  const { provider, model } = gameVoiceSelection(cfg)
 
   // 落子位置由规则引擎决定：保证分得清黑白、该堵会堵、该赢会赢。
   // 小喵只负责「心声」，不负责「算棋」，避免 LLM 在 15×15 上迷失。
@@ -6473,7 +6513,7 @@ async function gameOver(ctx, req, res) {
   const cfg = tune()
   const memory = cleanNotes(body && body.notes)
   const history = normMessages(body && body.messages).slice(-cfg.historyTurns)
-  const { provider, model } = auxVoiceSelection(cfg)
+  const { provider, model } = gameVoiceSelection(cfg)
 
   const resultText = winner === 'user'
     ? '对方赢了，你输了'

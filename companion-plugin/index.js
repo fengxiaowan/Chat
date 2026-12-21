@@ -1467,8 +1467,9 @@ export class Splitter {
         // 当前 buffer 末尾是否还处在一对未闭合引号之内
         const inQuote = insideQuote(this.buf, this.buf.length)
         if (inQuote) {
-          // 引号还没闭合：不因标点/换行断句，只做「硬上限兜底」，防止超长引号无限膨胀
-          if (this.buf.length >= this.hard) {
+          // 引号内不因标点断句（避免把一对引号劈开），但换行是模型明确的分段意图，照切；
+          // 另外只做「硬上限兜底」，防止超长引号无限膨胀
+          if (ch === '\n' || this.buf.length >= this.hard) {
             emit = true
             cutAt = this.buf.length
           }
@@ -1491,8 +1492,10 @@ export class Splitter {
         }
       }
       if (emit) {
-        // 切点若落在成对引号内部，往前回退，别把引号劈成两半
-        if (!specialLine) cutAt = backOffQuote(this.buf, cutAt, Math.floor(this.soft * 0.6))
+        // 切点若落在成对引号内部，往前回退，别把引号劈成两半；
+        // 但模型主动用换行分段时不回退——换行就是它想断开的地方（引号里的段落也按它切）。
+        const byNewline = this.buf.slice(0, cutAt).endsWith('\n')
+        if (!specialLine && !byNewline) cutAt = backOffQuote(this.buf, cutAt, Math.floor(this.soft * 0.6))
         const piece = this.buf.slice(0, cutAt)
         this.buf = this.buf.slice(cutAt)
         const b = cleanBubble(piece)
@@ -1510,6 +1513,21 @@ export class Splitter {
     // 特殊行（探索/请贴）整行原样返回，绝不 splitLong——否则长网址会在 52 字处被硬切。
     if (/^(?:探索\s*[:：]|请贴)/.test(b)) return [b]
     return splitLong(b)
+  }
+}
+
+// 句末闭合引号常被模型单独放一行（如「老公……\n耳朵也要……\n轻轻的喵\n」），
+// 切气泡时会剩下一个只有「」」的孤立气泡。这里延迟一拍：先把上一个气泡压住，
+// 若下一个气泡是纯闭合引号，就并回上一个末尾；否则把上一个发出去、压住新的。
+const CLOSE_ONLY_RE = /^[」』”’"')）】》]+$/
+export class BubbleMerger {
+  constructor() { this.held = null }
+  // 取出当前压住的气泡（没有则返回 null）
+  take() {
+    if (this.held == null) return null
+    const b = this.held
+    this.held = null
+    return b
   }
 }
 
@@ -1802,6 +1820,9 @@ const GPT_TRANSCRIPT_KEEP_TURNS = 3
 const GPT_SUMMARY_MIN_MISSING = 3
 const GPT_SUMMARY_CHUNK = 6
 const GPT_SUMMARY_CONCURRENCY = 2
+// 摘要超时：flash 关思考后实测 6 轮 4~6 秒，但中继偶发排队首包能到 9 秒，
+// 12 秒太紧会把请求 abort 掉（中继显示「已取消/用量缺失，未结算」），放宽到 45 秒。
+const GPT_SUMMARY_TIMEOUT_MS = 45000
 const GPT_SUMMARY_URL = new URL('./data/turn-summaries.json', import.meta.url)
 
 function loadTurnSummaries() {
@@ -1856,25 +1877,23 @@ export async function buildGptTranscript(ctx, history) {
           const a = t.assistants.map((m) => String(m.content || '').replace(/\s+/g, ' ')).join(' ').slice(0, 260)
           return `#${i + 1} 对方：${u}` + (a ? `\n   我：${a}` : '')
         })
-        // 摘要固定用 pro（summarySelection）：flash 即使 reasoningEffort=low 也会把 maxTokens 全花在思考上，
-        // 真实聊天记录（每条几百字）3 轮就能思考到 1000 token 还吐不出正文；
-        // pro 同样 low 档 8 轮约 5 秒、约 2 积分，能稳定返回 JSON。省下的未命中 token 远大于这点花费。
+        // 摘要用 flash + 关思考（reasoning_effort=none）：实测 6 轮 4~6 秒、0.1~0.5 积分、稳定返回 JSON。
+        // 之前用 pro 或 flash+low 都会先思考几千 token（20 秒+），12 秒超时每次都被 abort，
+        // 摘要写不进去 → 每轮聊天都重试 → 中继面板一串「已取消/用量缺失」。
         const sel = summarySelection(tune())
         let out = ''
         const abort = new AbortController()
-        const timer = setTimeout(() => { try { abort.abort() } catch {} }, 12000)
+        const timer = setTimeout(() => { try { abort.abort() } catch {} }, GPT_SUMMARY_TIMEOUT_MS)
         try {
           for await (const chunkStream of ctx.llm.stream({
             provider: sel.provider,
             model: sel.model,
-            system: '把下面每一轮聊天各压成一行摘要。要求：每行格式「对方：… ｜ 我：…」，总共不超过 40 个字；保留具体的人名、游戏名、作品名、数字和关键事件；不评论、不编造。只输出一个 JSON 字符串数组，长度和输入轮数一致，不要任何其他文字。',
+            system: `把下面每一轮聊天各压成一行摘要。要求：每行格式「对方：… ｜ 我：…」，总共不超过 40 个字；保留具体的人名、游戏名、作品名、数字和关键事件；不评论、不编造。输入共 ${chunk.length} 轮，必须输出恰好 ${chunk.length} 个元素的 JSON 字符串数组，每个元素对应一轮，不能合并、不能漏、不能多；只输出 JSON 数组本身，不要任何其他文字。`,
             messages: [{ role: 'user', content: [{ type: 'text', text: lines.join('\n') }] }],
             temperature: 0.2,
-            // 必须显式给 low：不给时 flash 默认进推理模式，maxTokens 全被思考吃掉，输出为空。
-            // 4000：pro 即使 low 档也会先花一截思考 token；1500 在 8 轮长对话上实测被截断（finish=length），
-            // 摘要解析失败 → 整轮退回原文 → transcript 暴涨到 9873 字（2026-12-20 05:17）。
+            // 4000：给输出留足余量；关掉思考后实际只花 100~300 token。
             maxTokens: 4000,
-            reasoningEffort: 'low',
+            reasoningEffort: 'none',
             signal: abort.signal,
           })) {
             if (isText(chunkStream)) out += chunkStream.text
@@ -3914,11 +3933,11 @@ function gameVoiceSelection(cfg) {
   return { provider, model }
 }
 
-// 对话记录摘要用的模型：固定走便宜的 pro，不用当前聊天模型（否则切到 gemini/flash 时
-// 会让贵且慢的聊天模型自己去做摘要）。可用 tune.json 的 summaryModel 覆盖。
+// 对话记录摘要用的模型：默认 flash（关思考），便宜快，不用聊天模型或 pro 做摘要。
+// 可用 tune.json 的 summaryModel 覆盖（如想改回 deepseek-v4-pro）。
 function summarySelection(cfg) {
   const provider = (cfg && cfg.provider) || 'deepseek-account'
-  const model = (cfg && cfg.summaryModel) ? String(cfg.summaryModel) : 'deepseek-v4-pro'
+  const model = (cfg && cfg.summaryModel) ? String(cfg.summaryModel) : 'deepseek-flash'
   return { provider, model }
 }
 
@@ -5873,13 +5892,34 @@ async function chat(ctx, req, res) {
     finish() { return '' },
   }
 
+  const merger = new BubbleMerger()
+  const sendBubble = (bubble) => {
+    if (!String(bubble || '').trim()) return
+    sse(res, { type: 'bubble', text: bubble })
+    if (wantTts) synthTts(bubble).catch(() => {})
+  }
+  const flushHeldBubble = () => {
+    const prev = merger.take()
+    if (prev != null) sendBubble(prev)
+  }
   const emit = (bubble) => {
+    const t = String(bubble || '').trim()
+    // 纯闭合引号气泡（模型把句末引号单独放一行/被省略号切开）：并回上一个气泡末尾，不单独成泡
+    if (t && CLOSE_ONLY_RE.test(t) && merger.held != null) {
+      merger.held = String(merger.held) + t
+      if (roundReply.length) roundReply[roundReply.length - 1] = String(roundReply[roundReply.length - 1]) + t
+      return
+    }
+    // 先把压住的上一个气泡发出去（延迟一拍，等确认下一个不是孤立闭合引号）
+    const prev = merger.take()
+    if (prev != null) sendBubble(prev)
     count += 1
     if (bubble) roundReply.push(bubble)
     if (count > cfg.maxBubbles) { tail += bubble; return }
     // 剥掉标记后可能留下空白气泡：别发空气泡、也别给它配语音。
-    if (String(bubble || '').trim()) sse(res, { type: 'bubble', text: bubble })
-    if (wantTts && String(bubble || '').trim()) synthTts(bubble).catch(() => {})
+    if (!t) return
+    if (CLOSE_ONLY_RE.test(t)) { sendBubble(bubble); return }
+    merger.held = bubble
   }
 
   // 心跳 + 死等保护
@@ -6051,6 +6091,7 @@ async function chat(ctx, req, res) {
         { const restBad = badKaomojiFilter.finish(); if (restBad) { rawAll += restBad; const piece = cleaner ? cleaner.push(restBad) : restBad; if (piece) for (const b of splitter.push(piece)) emit(b) } }
         if (cleaner) { const rest = cleaner.finish(); if (rest) for (const b of splitter.push(rest)) emit(b) }
         for (const b of splitter.flush()) emit(b)
+        flushHeldBubble()
         if (tail) {
           roundReply.push(tail)
           sse(res, { type: 'bubble', text: tail })
@@ -6088,6 +6129,7 @@ async function chat(ctx, req, res) {
       }
     }
   } catch (error) {
+    try { flushHeldBubble() } catch {}
     const isQuota = !!(error && error.quota)
     if (stalled) {
       sse(res, { type: 'error', message: '这次等太久没等到回复，你再说一句，我重新接。' })

@@ -1,0 +1,6 @@
+' 小咪的状态灯 · 开机自启
+' 放在「启动」文件夹里，登录时静默拉起，不弹黑窗。
+' 灯自己有单实例保护，重复拉起不会叠出多个。
+' 走 launch.ps1：用 CreateNoWindow 起灯，避免 Windows Terminal 留一个黑窗。
+Set W = CreateObject("WScript.Shell")
+W.Run "powershell -NoProfile -ExecutionPolicy Bypass -File ""C:\Users\lyy44\Documents\deepseek-harness\default-workspace\companion-light\launch.ps1""", 0, False

@@ -4924,10 +4924,11 @@ async function serveGet(request) {
     try {
       const mp3 = await synthTts(text, { fresh })
       return new Response(readFileSync(mp3), {
-        // fresh 时绝不缓存；平时改成 no-cache（每次回服务器校验），避免坏音频被浏览器赖 7 天
+        // 文件名就是内容 sha256，内容不会变：非 fresh 允许浏览器长期缓存，
+        // 手机流量/中继慢时重播或重开页面不用再走网络；fresh 是强制重生成，绝不缓存。
         headers: {
           'content-type': 'audio/mpeg',
-          'cache-control': fresh ? 'no-store' : 'no-cache',
+          'cache-control': fresh ? 'no-store' : 'public, max-age=31536000, immutable',
         },
       })
     } catch (error) {
@@ -5795,30 +5796,14 @@ async function chat(ctx, req, res) {
   const roundReply = []
   // 联动身体时，主模型会在回复里塞隐藏标记；用它把标记从气泡流里剥掉并记录代码。
   const cleaner = bodySync ? directiveCleaner() : null
-  // 模型偶尔会把自创的颜文字写成西里尔乱码（如「адий」）。提示词里已禁用，这里再做一层
-  // 兜底：流式输出时即使这个词被拆在两个 chunk 里，也能整段剥掉，不进气泡也不进历史。
-  const BAD_KAOMOJI = ['адий']
-  const badKaomojiFilter = (() => {
-    const prefixes = new Set()
-    const maxLen = Math.max(...BAD_KAOMOJI.map((w) => w.length))
-    for (const w of BAD_KAOMOJI) for (let k = 1; k < w.length; k += 1) prefixes.add(w.slice(0, k))
-    let buf = ''
-    const strip = (t) => { for (const w of BAD_KAOMOJI) t = t.split(w).join(''); return t }
-    return {
-      push(s) {
-        buf = strip(buf + String(s || ''))
-        let hold = 0
-        for (let k = Math.min(buf.length, maxLen - 1); k >= 1; k -= 1) {
-          if (prefixes.has(buf.slice(-k))) { hold = k; break }
-        }
-        if (hold) { const out = buf.slice(0, -hold); buf = buf.slice(-hold); return out }
-        const out = buf
-        buf = ''
-        return out
-      },
-      finish() { const out = strip(buf); buf = ''; return out },
-    }
-  })()
+  // 模型偶尔会在句尾冒出一小串西里尔字母乱码（如「адий」「тәрәқ」），不是正常颜文字，
+  // 是生成时跑偏的噪声（中继用量/结束都正常，不是截断）。中文聊天里用不到西里尔字母，
+  // 这里在流式输出上统一剥掉，不进气泡也不进历史；都是 BMP 单码元，跨 chunk 也不会切断。
+  const CYRILLIC_RE = /[\u0400-\u052F\u1C80-\u1C8F\u2DE0-\u2DFF\uA640-\uA69F\uFE2E\uFE2F]/g
+  const badKaomojiFilter = {
+    push(s) { return String(s || '').replace(CYRILLIC_RE, '') },
+    finish() { return '' },
+  }
 
   const emit = (bubble) => {
     count += 1

@@ -101,6 +101,9 @@
   };
   let ctrl = null;
   let saveTimer = null;
+  let saveBusy = false;
+  let saveAgain = false;
+  let saveRetries = 0;
 
   // 给「探索」模块用的桥：把聊天的上下文借给它，并把探索的收获说回聊天。
   // 这样探索和聊天共用同一段对话，不再像两个人。
@@ -2716,22 +2719,28 @@
   // 做法：拿到一句文本立刻发起请求，把 blob 存进 ttsPrefetch，播放时直接用。
   const ttsPrefetch = new Map();
   // 串行预取队列：手机走蜂窝/Tailscale 时并发打满会互相拖累、也更容易断，
-  // 改成同一时刻最多一个在途请求，一条条稳稳拿。
-  let ttsPrefetchBusy = false;
+  // 同一时刻只保留一个在途请求；单句 20 秒拿不到就让播放器直连，别堵住后面的句子。
+  // 正在播放的句子超时走直连时，会取消对应预取，避免同一句同时被预取和播放器重复下载。
+  const TTS_PREFETCH_CONCURRENCY = 1;
+  const TTS_PREFETCH_TIMEOUT_MS = 20000;
+  let ttsPrefetchActive = 0;
   const ttsPrefetchQueue = [];
+  const ttsPrefetchControllers = new Map();
   function drainTtsPrefetch() {
-    if (ttsPrefetchBusy) return;
+    while (ttsPrefetchActive < TTS_PREFETCH_CONCURRENCY && ttsPrefetchQueue.length) {
     const job = ttsPrefetchQueue.shift();
-    if (!job) return;
-    ttsPrefetchBusy = true;
+    if (!job) break;
+    ttsPrefetchActive += 1;
     const { key } = job;
     const ctl = new AbortController();
-    const timer = setTimeout(() => ctl.abort(), 45000);
+    ttsPrefetchControllers.set(key, ctl);
+    const timer = setTimeout(() => ctl.abort(), TTS_PREFETCH_TIMEOUT_MS);
     try {
       const url = BASE + '/tts?text=' + encodeURIComponent(key);
       fetch(url, { credentials: 'same-origin', signal: ctl.signal })
         .then((r) => (r.ok ? r.blob() : null))
         .then(async (blob) => {
+          if (ttsPrefetchControllers.get(key) !== ctl) return;
           if (blob && blob.size > 0) {
             // 只有明显偏小（疑似半截）才判坏；不要用 canDecode 否决（部分浏览器会误判 mp3）。
             // 真坏到播不出，播放器的 error 会触发一次 fresh 重拉。
@@ -2750,14 +2759,24 @@
             ttsPrefetch.delete(key);
           }
         })
-        .catch(() => { ttsPrefetch.delete(key); })
+        .catch(() => {
+          if (ttsPrefetchControllers.get(key) === ctl) ttsPrefetch.delete(key);
+        })
         .finally(() => {
           clearTimeout(timer);
-          ttsPrefetchBusy = false;
+          if (ttsPrefetchControllers.get(key) === ctl) ttsPrefetchControllers.delete(key);
+          ttsPrefetchActive -= 1;
           drainTtsPrefetch();
           kickPump();
         });
-    } catch { clearTimeout(timer); ttsPrefetch.delete(key); ttsPrefetchBusy = false; drainTtsPrefetch(); }
+    } catch {
+      clearTimeout(timer);
+      if (ttsPrefetchControllers.get(key) === ctl) ttsPrefetchControllers.delete(key);
+      ttsPrefetch.delete(key);
+      ttsPrefetchActive -= 1;
+      drainTtsPrefetch();
+    }
+    }
   }
   function prefetchTts(text) {
     const key = String(text || '').trim();
@@ -2765,6 +2784,21 @@
     ttsPrefetch.set(key, null); // 占位，避免重复请求
     ttsPrefetchQueue.push({ key });
     drainTtsPrefetch();
+  }
+  function cancelTtsPrefetch(text) {
+    const key = String(text || '').trim();
+    if (!key) return;
+    for (let i = ttsPrefetchQueue.length - 1; i >= 0; i--) {
+      if (ttsPrefetchQueue[i].key === key) ttsPrefetchQueue.splice(i, 1);
+    }
+    const ctl = ttsPrefetchControllers.get(key);
+    if (ctl) {
+      ctl.abort();
+    } else if (ttsPrefetch.get(key) === null) {
+      // 还没开始的预取已从队列拿掉，清除占位，让之后需要时可重新请求。
+      ttsPrefetch.delete(key);
+    }
+    if (ttsPrefetchActive < TTS_PREFETCH_CONCURRENCY) drainTtsPrefetch();
   }
 
   // 把单例 audio 接进 Web Audio：<audio>.volume 最大只能 1，想放大到 1 以上
@@ -2900,6 +2934,9 @@
           a.src = blobUrl;
           a.play().catch(() => { finishPlay(); });
         } else {
+          // 预取超时或失败后切到播放器的直连请求。若原预取仍在途，先取消它，
+          // 防止同一句音频被并行下载两次，并让后续预取尽快继续。
+          cancelTtsPrefetch(key);
           a.src = BASE + '/tts?text=' + encodeURIComponent(key);
           a.play().catch(() => { finishPlay(); });
         }
@@ -2917,7 +2954,7 @@
       if (typeof v === 'string' && v) return cb(v);      // 有可用的 blob
       if (typeof v === 'string' && !v) return cb(null);  // 已知坏标记：走普通请求
       if (!ttsPrefetch.has(key)) return cb(null);
-      if (Date.now() - t0 > 8000) return cb(null);
+      if (Date.now() - t0 > 12000) return cb(null);
       setTimeout(tick, 60);
     };
     tick();
@@ -3801,41 +3838,74 @@
     saveTimer = setTimeout(() => { saveNow(); }, delay);
   }
   async function saveNow() {
+    if (saveBusy) { saveAgain = true; return; }
+    saveBusy = true;
     clearTimeout(saveTimer);
-    if (!S.threadId) S.threadId = newId();
-    if (!S.title && S.history.length) S.title = titleOf(S.history);
-    // 先拉服务器，合并（并集），避免两个设备互相覆盖
     try {
-      const cur = await (await fetch(BASE + '/current')).json();
-      if (cur && Array.isArray(cur.messages) && cur.threadId === S.threadId && cur.messages.length) {
-        // 重生成丢弃的版本不能被服务器合并回来
-        setDropped(cur.dropped)
-        const dropped = droppedKeys()
-        const keep = dropped.size
-          ? cur.messages.filter((m) => !dropped.has(String(m && m.ts) + '|' + String((m && m.content) || '')))
-          : cur.messages
-        S.history = withoutDropped(mergeMessages(keep, S.history));
+      if (!S.threadId) S.threadId = newId();
+      if (!S.title && S.history.length) S.title = titleOf(S.history);
+      // 先保存到本机。移动网络可能在远端请求悬挂时断开，不能让本地副本
+      // 也等到服务器请求结束才写入，否则刷新会连手机端这份都丢掉。
+      write(LS.hist, S.history.slice(-CACHE_MAX));
+      write(LS.notes, S.notes);
+      write(LS.notesRev, S.notesRev);
+      write(LS.thread, S.threadId);
+
+      // 先拉服务器，合并（并集），避免两个设备互相覆盖。网络抖动时限时退出，
+      // 但这只是减少覆盖风险的预读步骤。失败时仍要尝试 /save，
+      // 服务端会按消息时间戳追加去重，不能让一次 /current 超时吞掉整轮保存。
+      let currentTimer = null;
+      try {
+        const currentCtl = new AbortController();
+        currentTimer = setTimeout(() => currentCtl.abort(), 12000);
+        const currentResp = await fetch(BASE + '/current', { signal: currentCtl.signal, cache: 'no-store' });
+        if (!currentResp.ok) throw new Error('HTTP ' + currentResp.status);
+        const cur = await currentResp.json();
+        if (cur && Array.isArray(cur.messages) && cur.threadId === S.threadId && cur.messages.length) {
+          // 重生成丢弃的版本不能被服务器合并回来
+          setDropped(cur.dropped)
+          const dropped = droppedKeys()
+          const keep = dropped.size
+            ? cur.messages.filter((m) => !dropped.has(String(m && m.ts) + '|' + String((m && m.content) || '')))
+            : cur.messages
+          S.history = withoutDropped(mergeMessages(keep, S.history));
+          write(LS.hist, S.history.slice(-CACHE_MAX));
+        }
+      } catch (e) {
+        // 蜂窝网络下 /current 可能失败，但仍应将本机已有的完整历史提交给 /save。
+        // 这里不亮「网络断了」：保存是后台动作，慢一点不该让顶部一直显示重连。
+      } finally {
+        if (currentTimer !== null) clearTimeout(currentTimer);
       }
-    } catch {}
-    const payload = {
-      threadId: S.threadId,
-      title: S.title,
-      notes: S.notes,
-      notesRev: S.notesRev,
-      messages: S.history,
-      createdAt: S.createdAt || new Date().toISOString(),
-    };
-    if (S.clearNotes) payload.clearNotes = true;
-    // 告诉服务器哪些已被替换/删除，让它真正删掉。
-    // 不能只发最近 20 条：一次删几十条或多次删除会把前面的墓碑丢掉，刷新后那些消息会复活。
-    const dropped = dedupeDropped(S.dropped).slice(-2000)
-    if (dropped.length) payload.dropped = dropped
-    try {
-      const r = await fetch(BASE + '/save', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
+
+      const payload = {
+        threadId: S.threadId,
+        title: S.title,
+        notes: S.notes,
+        notesRev: S.notesRev,
+        messages: S.history,
+        createdAt: S.createdAt || new Date().toISOString(),
+      };
+      if (S.clearNotes) payload.clearNotes = true;
+      // 告诉服务器哪些已被替换/删除，让它真正删掉。
+      // 不能只发最近 20 条：一次删几十条或多次删除会把前面的墓碑丢掉，刷新后那些消息会复活。
+      const dropped = dedupeDropped(S.dropped).slice(-2000)
+      if (dropped.length) payload.dropped = dropped
+      const saveCtl = new AbortController();
+      const saveTimerId = setTimeout(() => saveCtl.abort(), 25000);
+      let r;
+      try {
+        r = await fetch(BASE + '/save', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+          signal: saveCtl.signal,
+        });
+      } finally {
+        clearTimeout(saveTimerId);
+      }
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      saveRetries = 0;
       S.clearNotes = false;
       // 服务端可能拒绝过期版本的 notes（旧客户端冲不回新记忆）：以服务端返回的版本/内容为准
       try {
@@ -3846,11 +3916,20 @@
           renderMem();
         }
       } catch {}
-    } catch {}
-    write(LS.hist, S.history.slice(-CACHE_MAX));
-    write(LS.notes, S.notes);
-    write(LS.notesRev, S.notesRev);
-    write(LS.thread, S.threadId);
+    } catch (e) {
+      // 保存失败不直接显示「网络断了」：本地副本已经先写好，静默重试两次即可。
+      // 真断网时聊天流或探活会触发 markOffline，不靠保存来判定。
+      if (isNetworkError(e) || (e && e.name === 'AbortError')) {
+        saveRetries += 1;
+        if (saveRetries <= 2) setTimeout(() => { try { scheduleSave(1500); } catch {} }, 1500);
+      }
+    } finally {
+      saveBusy = false;
+      if (saveAgain) {
+        saveAgain = false;
+        scheduleSave(250);
+      }
+    }
   }
 
   // ---------- 逐条吐气泡 ----------
@@ -4580,8 +4659,9 @@
       pendingResend = null;
       setTimeout(() => { try { job(); } catch {} }, 200);
     } else {
-      // 没有待补发的，就静默补拉一次历史，把断线期间别处发的内容并进来
-      setTimeout(() => { try { syncFromServer(); } catch {} }, 300);
+      // 先把本机缓存推回服务器，再补拉其他设备的内容。
+      // 断线时 /save 可能失败，但这时的聊天已先落入 localStorage。
+      setTimeout(() => { try { Promise.resolve(saveNow()).then(() => syncFromServer()); } catch {} }, 300);
     }
   }
 
@@ -4617,16 +4697,20 @@
     probeTimer = setTimeout(runProbe, probeDelay);
   }
 
+  async function probeOnce() {
+    try {
+      const ctl = new AbortController();
+      const to = setTimeout(() => ctl.abort(), 8000);
+      const r = await fetch(BASE + '/info', { cache: 'no-store', signal: ctl.signal });
+      clearTimeout(to);
+      return !!r.ok;
+    } catch { return false; }
+  }
+
   async function runProbe() {
     probeTimer = null;
     if (!netDown) return;
-    try {
-      const ctl = new AbortController();
-      const to = setTimeout(() => ctl.abort(), 4000);
-      const r = await fetch(BASE + '/info', { cache: 'no-store', signal: ctl.signal });
-      clearTimeout(to);
-      if (r.ok) { markOnline(); return; }
-    } catch {}
+    if (await probeOnce()) { markOnline(); return; }
     scheduleProbe();
   }
 
@@ -6166,14 +6250,15 @@
       let remote = null;
       try {
         const ctl = new AbortController();
-        const timer = setTimeout(() => ctl.abort(), 5000);
+        const timer = setTimeout(() => ctl.abort(), 15000);
         remote = await (await fetch(BASE + '/current?limit=300', { cache: 'no-store', signal: ctl.signal })).json();
         clearTimeout(timer);
       } catch {
-        // 首屏断网：先显示本地记录，并进入自动重连循环，网络一恢复就补齐
+        // 首屏断网：先显示本地记录，再探活确认一次——蜂窝下首屏 73KB 偶尔慢，
+        // 不要一超时就亮「网络断了」，确认探活也不通才进入重连循环。
         if (!painted) setStatus('连不上，先看本地的', false);
         firstPaint();
-        markOffline();
+        probeOnce().then((ok) => { if (!ok) markOffline(); });
         return;
       }
       const remoteOk = remote && Array.isArray(remote.messages) && remote.messages.length;

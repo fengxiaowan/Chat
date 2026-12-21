@@ -8,6 +8,7 @@
   "ttsBoostDb": 0,
   "maxBubbles": 10,
   "maxTokens": 1500,
+  "stance": true,
   "temperature": 1,
   "reasoningEffort": "high",
   "gptReasoningEffort": "low",

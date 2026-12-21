@@ -137,6 +137,9 @@ const DEFAULT_TUNE = {
   screenCmd: false,
   // 中继 GPT 贵通道保护：检测到 GPT 被按 ~5 倍 token 计费时，自动切到 pro（小咪）顶着。默认开。
   gptAutoFallback: true,
+  // 旧话头提醒：对方连着几轮都只短短应一声时，在动态尾巴里加一句「别一直揪着它往下说」。
+  // 只加这一句，不压 token、不截短历史。设 false 可关掉。
+  stance: true,
 }
 
 const MAX_STORED_MESSAGES = 4000
@@ -1691,6 +1694,7 @@ export function buildChatTail(o = {}) {
     parts.push('【对方引用了一句你们之前说过的话】\n' + o.quoteContextText + '\n\n请结合这段话接话，不用再翻更多，找到答案就停。')
   }
   if (o.rejectedHintText) parts.push(o.rejectedHintText)
+  if (o.stanceText) parts.push(o.stanceText)
   if (o.directive) parts.push(o.directive)
   if (o.drawingNote) parts.push(o.drawingNote)
   // 结尾指令、棋局兜底、时间固定规则已挪进静态前缀，这里不再重复。
@@ -1826,6 +1830,10 @@ function parseSummaryArray(text, n) {
   return null
 }
 export async function buildGptTranscript(ctx, history) {
+  const clip = (s, n) => {
+    const t = String(s || '').replace(/\s+/g, ' ').trim()
+    return t.length > n ? t.slice(0, n) + '…' : t
+  }
   const turns = buildTurns(history || [])
   if (turns.length <= GPT_TRANSCRIPT_KEEP_TURNS + 1) return ''
   const keep = turns.slice(-GPT_TRANSCRIPT_KEEP_TURNS)
@@ -1897,10 +1905,6 @@ export async function buildGptTranscript(ctx, history) {
     const p = ts ? `[${ts}] ` : ''
     lines.push(p + '对方：' + String(t.user.content || ''))
     for (const a of t.assistants) lines.push(p + '我：' + String(a.content || ''))
-  }
-  const clip = (s, n) => {
-    const t = String(s || '').replace(/\s+/g, ' ').trim()
-    return t.length > n ? t.slice(0, n) + '…' : t
   }
   for (const t of older) {
     const s = store[turnSummaryKey(t)]
@@ -2125,6 +2129,64 @@ export function buildChatContext(clientMsgs, cfg) {
   const olderPool = stored.slice(0, winStartIndex)
 
   return { history, reel, olderPool }
+}
+
+// ---------- 旧话头提醒：别揪着对方没怎么接的话题一直说 ----------
+// 结构上的问题：用户话少时，上下文里最响的是助手自己上一条长回复，模型容易抓着一个旧话头
+// 反复说。这里只做一件事：当对方已经连着 ≥2 轮都只是短短应一声/收尾、这轮也是，就在动态
+// 尾巴里轻轻提醒一句「别一直揪着它往下说」。
+// 刻意不做别的：不压 maxTokens、不截短历史回复、不加「不许说某某话」之类的限制——
+// 限制太多会伤正常聊天，问题本身没那么复杂。
+const STANCE_CLOSING_RE = /^(?:嗯+|嗯呐|嗯哼|哦+|噢+|喔+|好+|好的|好吧|好嘞|行|行吧|可以|哈哈+|嘿嘿|呵+|ok|okay|okk|收到|知道了|懂了|明白了|确实|是|对|是的|对呀|对啊|没错|是啊|可不是|就是说|真的假的|原来如此|这样啊|也是|睡啦?|晚安|拜拜|88|早|早安|在吗|没事|算了|随便|都行|也行|6+|草|笑死|乐|哇+|啊+|诶+|唉+|哎+|绝了|离谱)(?:啊|呀|吧|嘛)?[。！？!?~～.…\s]*$/i
+const STANCE_QUESTION_RE = /[？?]|(?:吗|呢|么)[。！!~～\s]*$|怎么|为什么|为啥|如何|觉得|看法|想法|意见|建议|能不能|可不可以|是不是|要不要|会不会|有没有|什么|啥|哪个|哪儿|哪里|谁|多少|几个|说说|讲讲|聊聊|评价|怎么想/i
+
+function stancePlain(s) {
+  return String(s || '').replace(/[\s\p{P}\p{S}]+/gu, '')
+}
+// 对方这句是不是「薄回应」：纯收尾词，或 ≤4 个字且不是提问/问想法
+function stanceThin(text) {
+  const raw = String(text || '').trim()
+  const len = stancePlain(raw).length
+  if (!len) return false
+  if (len <= 12 && STANCE_CLOSING_RE.test(raw)) return true
+  return len <= 4 && !STANCE_QUESTION_RE.test(raw)
+}
+
+export function turnStance(history, lastUser) {
+  const turns = buildTurns(Array.isArray(history) ? history : [])
+  let curTurn = null
+  if (lastUser && typeof lastUser.content === 'string') {
+    for (let i = turns.length - 1; i >= 0; i--) {
+      const u = turns[i].user
+      if (u && u.content === lastUser.content && String(u.ts || '') === String(lastUser.ts || '')) { curTurn = turns[i]; break }
+    }
+    if (!curTurn) {
+      // 前端消息有时不带 ts：按内容认最后一条，别把「当前这句」算进上文
+      const lastT = turns[turns.length - 1]
+      curTurn = (lastT && lastT.user && lastT.user.content === lastUser.content)
+        ? lastT
+        : { user: lastUser, assistants: [] }
+    }
+  } else if (turns.length) {
+    curTurn = turns[turns.length - 1]
+  }
+  const prevTurns = turns.filter((t) => t !== curTurn)
+  const cur = curTurn && curTurn.user ? curTurn.user : { content: '' }
+  const curThin = stanceThin(cur.content)
+  // 往前数：连续多少轮对方都只是很短/收尾的回应
+  let carriedTurns = 0
+  for (let i = prevTurns.length - 1; i >= 0; i--) {
+    if (stanceThin(prevTurns[i].user && prevTurns[i].user.content)) carriedTurns++
+    else break
+  }
+  // 当前这句也是薄回应，且之前已经连着薄了 ≥2 轮 → 这个话题对方多半已经不太在意了
+  const staleTopic = curThin && carriedTurns >= 2
+  return { staleTopic, carriedTurns: carriedTurns + (curThin ? 1 : 0) }
+}
+
+export function stanceBlock(st) {
+  if (!st || !st.staleTopic) return ''
+  return '【小提醒】这个话题你已经连着接了几轮，对方都只是短短应一声、没往里添新东西——别一直揪着它往下说；轻轻带过，或者换个由头就行。'
 }
 
 // ---------- 智能回指：不是「回忆XX」这种明确指令，但话里在回头接旧话头 ----------
@@ -5692,6 +5754,12 @@ async function chat(ctx, req, res) {
   // 常驻事实只留核心、主题事实按触发词给；便签按需给；探索经历/速览缩短；旧对话压成摘要。
   // 想恢复「全部常驻」的旧行为，可在 tune.json 里设 leanInput: false。
   const leanInput = cfg.leanInput !== false
+  // 旧话头提醒：对方连着几轮都只短短应一声时，轻轻提醒一句别揪着旧话题一直说。
+  // 只加这一句，不压 token、不截短历史、不加别的限制。
+  let stance = null
+  try { stance = turnStance(history, lastUser) } catch { stance = null }
+  if (cfg.stance === false) stance = null
+  const stanceText = stanceBlock(stance)
   // 旧的关键词注入 + 新的 L0 词条层：常驻事实（几乎不变）放进静态 system 吃缓存；
   // 关键词 + 敏感词条（跟当前这句话有关）留在动态尾巴。
   const factsParts = lastUser
@@ -5873,6 +5941,7 @@ async function chat(ctx, req, res) {
           memoText: memoTextTail,
           quoteContextText,
           rejectedHintText: rejectedHint(rejected).trim(),
+          stanceText,
           directive: cleaner ? buildDirectiveFragment().trim() : '',
           drawingNote,
         })
@@ -5900,6 +5969,7 @@ async function chat(ctx, req, res) {
               recall: recallStr.length, back: backStr.length, sticky: stickyRecallText.length,
               reel: (reelForUse || '').length, doc: (docText || '').length, shelf: (shelfMemory || '').length,
               quote: quoteContextText.length, history: history.length,
+              stance: stance ? (stance.staleTopic ? 'stale/c' + stance.carriedTurns : 'ok') : 'off',
               imgs: imgMeta.length, imgChars,
               sysHash: hh(sysText), trHash: hh(transcriptText), tailHash: hh(tailText),
             }) + '\n')

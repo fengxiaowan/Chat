@@ -224,6 +224,9 @@ function patchCodexConfig(p) {
   for (let i = 0; i < lines.length; i++) {
     if (/^\s*\[/.test(lines[i])) break
     if (/^model\s*=\s*"[^"]*"/.test(lines[i])) {
+      const cur = (lines[i].match(/^model\s*=\s*"([^"]*)"/) || [])[1] || ''
+      // 手动指定的额外模型（如中继月卡的 gpt-6.3-astra）不要被同步回槽位默认模型
+      if (/gpt|astra/i.test(cur)) { modelNote = `，默认模型保持 ${cur}`; break }
       lines[i] = lines[i].replace(/^model\s*=\s*"[^"]*"/, `model = "${p.flashModel}"`)
       modelNote = `，默认模型 ${p.flashModel}`
       break
@@ -240,6 +243,9 @@ function patchCodexModels(p) {
   const list = j.models || j
   const changed = []
   for (const m of list) {
+    const label = String(m.slug || '') + ' ' + String(m.display_name || '')
+    // 额外手动加的模型（如 gpt-6.3-astra）不跟着 pro/flash 槽位改，否则会被改成重复的 flash
+    if (/gpt|astra/i.test(label)) continue
     const isPro = /pro/i.test(String(m.slug || '')) || /pro/i.test(String(m.display_name || ''))
     const target = isPro ? p.proModel : p.flashModel
     if (m.slug !== target) { changed.push(`${m.slug}→${target}`); m.slug = target }

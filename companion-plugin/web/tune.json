@@ -10,6 +10,8 @@
   "maxTokens": 1500,
   "stance": true,
   "ttsCacheMaxMb": 100,
+  "gptAutoFallback": false,
+  "gptCostWarnCredit": 20,
   "temperature": 1,
   "reasoningEffort": "high",
   "gptReasoningEffort": "low",
@@ -26,5 +28,7 @@
   "bodyType": "chill",
   "chillPort": 39540,
   "warudoPort": 39539,
-  "screenCmd": false
+  "screenCmd": false,
+  "gptAutoSwitch": true,
+  "gptRouteSalt": ""
 }

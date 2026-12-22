@@ -136,8 +136,18 @@ const DEFAULT_TUNE = {
   // 屏幕指令「看屏」「截屏」的总开关。默认关：她看不见屏幕，也不会去拍。
   // 改 web/tune.json 里的这个值即时生效，不用重启（tune() 每次现读文件）。
   screenCmd: false,
-  // 中继 GPT 贵通道保护：检测到 GPT 被按 ~5 倍 token 计费时，自动切到 pro（小咪）顶着。默认开。
-  gptAutoFallback: true,
+  // 中继 GPT 贵通道保护：检测到 GPT 被按 ~5 倍 token 计费时，自动切到 pro（小咪）顶着。
+  // 2026-12-23 用户要求先隐藏/停用，默认关；以后要恢复改回 true（或在 tune.json 里设 true）。
+  gptAutoFallback: false,
+  // GPT 单条花费提醒：单条 GPT 积分达到这个数就在顶部提示一次（只读 server.log，不花钱）。
+  // 0 可关掉。2026-12-23 用户确认：阈值 20（正常一条 4~5 分，慢窗口一条 17~22 分）。
+  gptCostWarnCredit: 20,
+  // 发现 GPT 单条超阈值（疑似被分到慢窗口）时，自动把 system 开头换个「暗号」，
+  // 让中继按新前缀重新分配节点（实测换前缀即可回到正常通道）。不额外发请求、不花钱。
+  gptAutoSwitch: true,
+  // 当前「暗号」；空 = 不加前缀（保持 prompt.md 原样）。换通道时自动改成 r1、r2……
+  // 只对 GPT 生效，不影响 pro/flash 的缓存前缀。
+  gptRouteSalt: '',
   // 旧话头提醒：对方连着几轮都只短短应一声时，在动态尾巴里加一句「别一直揪着它往下说」。
   // 只加这一句，不压 token、不截短历史。设 false 可关掉。
   stance: true,
@@ -1524,6 +1534,8 @@ export class Splitter {
 // 切气泡时会剩下一个只有「」」的孤立气泡。这里延迟一拍：先把上一个气泡压住，
 // 若下一个气泡是纯闭合引号，就并回上一个末尾；否则把上一个发出去、压住新的。
 const CLOSE_ONLY_RE = /^[」』”’"')）】》]+$/
+// 句尾单独一个「老公」气泡（可带喵/语气词/标点）：并回上一句，不单独成泡
+const TRAILING_CALL_RE = /^老公[喵啊呀呐~～。.!！…\s]*$/
 export class BubbleMerger {
   constructor() { this.held = null }
   // 取出当前压住的气泡（没有则返回 null）
@@ -1673,7 +1685,15 @@ export function buildStaticSystem(notes, extra = '', opts = {}) {
   // notes 每 5 轮可能被提取更新，放最后让它只断自己；extra 里的 facts/memo 改动较少，放它前面。
   let model = opts && opts.model
   if (!model) { try { model = tune().model } catch { model = '' } }
-  const base = promptTextFor(model).replace('{memory}', '').replace(/\n{3,}/g, '\n\n').trimEnd()
+  let base = promptTextFor(model).replace('{memory}', '').replace(/\n{3,}/g, '\n\n').trimEnd()
+  // 换通道暗号：只给 GPT 的 system 最前面加一个短标记，改变 system 前缀哈希，
+  // 让中继把请求分到别的节点（实测真实 system 前加 9 个字符就从慢窗口回到正常通道）。
+  try {
+    if (isGptModel(model)) {
+      const salt = String(tune().gptRouteSalt || '').trim()
+      if (salt) base = `[#${salt}] ` + base
+    }
+  } catch {}
   const tail = [TIME_RULES_BLOCK, GAME_FALLBACK_BLOCK, extra, memoryBlock(notes), END_INSTRUCTION]
     .filter(Boolean).join('\n\n')
   // 精简版说明块（只留触发标记和一行用法）：所有模型通用，细节不重复塞给模型
@@ -4718,6 +4738,94 @@ export function gptChannelAnomalyFresh() {
   if (st && st.anomaly && Date.now() - Number(st.at || 0) < GPT_ANOMALY_FRESH_MS) return st
   return null
 }
+
+// ---------- GPT 花费提醒（只提醒、不切模型）与通道探针 ----------
+// 记账只是读 server.log 里 server.js 已经写好的 usage 行，不调模型、不花积分。
+const GPT_COST_WARN_STATE_URL = new URL('./data/gpt-cost-warn.json', import.meta.url)
+const GPT_COST_WARN_COOLDOWN_MS = 30 * 60 * 1000      // 普通提醒 30 分钟最多一次
+const GPT_COST_ESCALATE_COOLDOWN_MS = 2 * 60 * 60 * 1000 // 连续超标提示 2 小时最多一次
+
+function loadJsonState(url) {
+  try {
+    const j = JSON.parse(readFileSync(url, 'utf8'))
+    return j && typeof j === 'object' ? j : {}
+  } catch { return {} }
+}
+function saveJsonState(url, obj) {
+  try {
+    mkdirSync(new URL('./data', import.meta.url), { recursive: true })
+    writeFileSync(url, JSON.stringify(obj))
+  } catch {}
+}
+// 最近的 GPT 请求记录（新的在前），数据来自 server.log 的 usage 行
+export function recentGptUsage(limit = 10) {
+  return parseUsageLog().filter((r) => r.model === 'gpt-6.3-astra').slice(-limit).reverse()
+}
+// 换通道：把 gptRouteSalt 从 '' → r1 → r2……，只改 GPT 的 system 前缀，不额外发请求、不花积分。
+export function rotateGptRouteSalt() {
+  const cur = String(tune().gptRouteSalt || '').trim()
+  const m = cur.match(/^r(\d+)$/)
+  const next = 'r' + ((m ? parseInt(m[1], 10) : 0) + 1)
+  writeTune({ gptRouteSalt: next })
+  return next
+}
+// 单条 GPT 花费达到阈值时给一条顶部轻提示；不切模型。
+// 开启 gptAutoSwitch 时自动换一次通道暗号（最多连续换 2 次），换完还贵就停手并提示找小瓦。
+function maybeGptCostNotice(turnStart, res) {
+  const cfg = tune()
+  const threshold = Number(cfg.gptCostWarnCredit)
+  if (!Number.isFinite(threshold) || threshold <= 0) return
+  const recs = recentGptUsage(60).slice().reverse() // 按时间正序
+  if (!recs.length) return
+  const last = recs[recs.length - 1]
+  if (!(last.ms > turnStart)) return // 这一轮没有新的 GPT usage（报错/重试等）
+  if (last.credit < threshold) return
+  let streak = 0
+  for (let i = recs.length - 1; i >= 0; i--) {
+    const r = recs[i]
+    if (r.credit < threshold) break
+    if (streak > 0 && recs[i + 1].ms - r.ms > 2 * 60 * 60 * 1000) break
+    streak++
+  }
+  const now = Date.now()
+  const st = loadJsonState(GPT_COST_WARN_STATE_URL)
+  const tokText = last.prompt >= 10000 ? (last.prompt / 10000).toFixed(2) + ' 万' : String(last.prompt)
+  const hitPct = last.prompt > 0 ? Math.round((last.hit / last.prompt) * 100) : 0
+  const cacheText = last.hit > 0 ? `缓存命中 ${hitPct}%` : '缓存未命中'
+  let text = `这条 GPT 花了 ${last.credit.toFixed(1)} 积分（输入 ${tokText} token，${cacheText}）`
+  const autoOn = cfg.gptAutoSwitch !== false
+  if (autoOn && streak <= 2 && st.rotatedForMs !== last.ms) {
+    rotateGptRouteSalt()
+    st.rotatedForMs = last.ms
+    st.lastNoticeAt = now
+    text += `，像是被分到慢窗口了；已自动换通道，下一条生效（换完第一条缓存会重新攒）`
+    sse(res, { type: 'notice', text })
+    saveJsonState(GPT_COST_WARN_STATE_URL, st)
+    return
+  }
+  if (autoOn) {
+    if (streak >= 3) {
+      const ok = now - Number(st.lastStuckAt || 0) >= GPT_COST_WARN_COOLDOWN_MS
+      if (!ok) return
+      st.lastStuckAt = now
+      text += `；已经连续 ${streak} 条超过 ${threshold} 积分，自动换通道还没立刻好，先别急着聊 GPT，找小瓦看看`
+    } else {
+      // streak === 1 但这一条已经换过通道（同一轮重复进入），静默处理
+      return
+    }
+    sse(res, { type: 'notice', text })
+    saveJsonState(GPT_COST_WARN_STATE_URL, st)
+    return
+  }
+  const cooldownOk = now - Number(st.lastNoticeAt || 0) >= GPT_COST_WARN_COOLDOWN_MS
+  const escalate = streak >= 3 && now - Number(st.lastEscalatedAt || 0) >= GPT_COST_ESCALATE_COOLDOWN_MS
+  if (!cooldownOk && !escalate) return
+  if (escalate) text += `；已经连续 ${streak} 条超过 ${threshold} 积分，看起来不像一时波动`
+  sse(res, { type: 'notice', text })
+  st.lastNoticeAt = now
+  if (escalate) st.lastEscalatedAt = now
+  saveJsonState(GPT_COST_WARN_STATE_URL, st)
+}
 // 每来一条新的用户消息就把上一轮结算掉：上一轮消耗 = 上次发言到这次发言之间所有模型调用之和
 // （含那一轮的聊天 + 后台 flash 提取/压缩）。
 function rollCreditRound(model) {
@@ -5988,6 +6096,15 @@ async function chat(ctx, req, res) {
   }
   const emit = (bubble) => {
     const t = String(bubble || '').trim()
+    // 句尾单独一个「老公」气泡：并回上一句，用逗号连上（如「…往后排，老公」）
+    if (t && TRAILING_CALL_RE.test(t) && merger.held != null) {
+      const call = t.replace(/[。.!！…\s]+$/g, '')
+      const base = String(merger.held).replace(/[。.!！，,、；;…~～\s]+$/g, '')
+      const merged = base ? base + '，' + call : call
+      merger.held = merged
+      if (roundReply.length) roundReply[roundReply.length - 1] = merged
+      return
+    }
     // 纯闭合引号气泡（模型把句末引号单独放一行/被省略号切开）：并回上一个气泡末尾，不单独成泡
     if (t && CLOSE_ONLY_RE.test(t) && merger.held != null) {
       merger.held = String(merger.held) + t
@@ -6286,18 +6403,9 @@ async function chat(ctx, req, res) {
         }
       } catch {}
     }
-    // 中继 GPT 贵通道事后检查：这一轮走了 GPT，就看刚写进日志的 usage 是否异常（约 5 倍 token）；
-    // 是则当场提醒，并把设置切到 pro，下一轮起小咪代回，避免后面每轮 50~80 积分。
+    // GPT 单条花费提醒：只记账、只提醒，不切模型、不改设置（阈值 tune.gptCostWarnCredit，默认 20 积分）。
     try {
-      if (isGptModel(model) && cfg.gptAutoFallback !== false) {
-        const st = refreshGptChannelState()
-        if (st && st.anomaly && Number(st.at || 0) > turnStart) {
-          const totalChars = Math.round((Number(st.usrLen || 0) + 5165) / 100) / 100
-          const msg = `刚才这条走了中继的贵通道：我们实际只发了约 ${totalChars} 万字，却按 ${st.prompt} token 计费（约 ${Math.round(st.ratio)} 倍），扣了 ${Number(st.credit || 0).toFixed(1)} 积分。已自动切到 deepseek-v4-pro 顶着，等通道恢复后再切回 gpt-6.3-astra。`
-          sse(res, { type: 'notice', text: msg, model: 'deepseek-v4-pro' })
-          try { writeTune({ model: 'deepseek-v4-pro' }) } catch {}
-        }
-      }
+      if (isGptModel(model)) maybeGptCostNotice(turnStart, res)
     } catch {}
     sse(res, { type: 'done' })
     if (!res.writableEnded) res.end()

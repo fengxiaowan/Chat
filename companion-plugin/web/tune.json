@@ -9,6 +9,7 @@
   "maxBubbles": 10,
   "maxTokens": 1500,
   "stance": true,
+  "ttsCacheMaxMb": 100,
   "temperature": 1,
   "reasoningEffort": "high",
   "gptReasoningEffort": "low",

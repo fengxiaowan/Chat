@@ -5253,37 +5253,16 @@
   async function renderEpisodes() {
     const box = $('episodes');
     if (!box) return;
+    hideArchiveTip();
     box.innerHTML = '<p class="mem-empty">读取中…</p>';
     try {
       const d = await (await fetch(BASE + '/episodes')).json();
       const items = d.episodes || [];
       box.innerHTML = '';
-      // 按天归档和月印象：展示古早记忆的沉降结果，并支持就地编辑
-      const monthly = Array.isArray(d.monthly) ? d.monthly : [];
-      const weekly = Array.isArray(d.weekly) ? d.weekly : [];
-      if (monthly.length) {
-        const h = document.createElement('div');
-        h.className = 'episode-section-title';
-        h.textContent = '月印象';
-        box.appendChild(h);
-        for (const m of monthly) {
-          box.appendChild(makeArchiveDiv(m, 'monthly'));
-        }
-      }
-      if (weekly.length) {
-        const h = document.createElement('div');
-        h.className = 'episode-section-title';
-        h.textContent = '按天归档';
-        box.appendChild(h);
-        for (const w of weekly) {
-          box.appendChild(makeArchiveDiv(w, 'weekly'));
-        }
-      }
+      // 按天归档/月印象只给旧事召回用，设置里先不展示（数据仍由后端返回并参与召回）。
       if (!items.length) {
-        if (!monthly.length && !weekly.length) {
-          box.innerHTML = '<p class="mem-empty">还没有事件卡，多聊几句就有了。</p>';
-          return;
-        }
+        box.innerHTML = '<p class="mem-empty">还没有事件卡，多聊几句就有了。</p>';
+        return;
       }
       for (const e of items) {
         const div = document.createElement('div');
@@ -5326,6 +5305,42 @@
     }
   }
 
+  // 按天归档的完整内容浮层：平时卡片里只显示前 400 字，鼠标悬停时在卡片旁显示全文（可滚动）
+  let archiveTipEl = null;
+  let archiveTipHideTimer = null;
+  function ensureArchiveTip() {
+    if (archiveTipEl) return archiveTipEl;
+    const el = document.createElement('div');
+    el.className = 'archive-tip';
+    el.addEventListener('mouseenter', () => {
+      if (archiveTipHideTimer) { clearTimeout(archiveTipHideTimer); archiveTipHideTimer = null; }
+    });
+    el.addEventListener('mouseleave', () => hideArchiveTip());
+    document.body.appendChild(el);
+    archiveTipEl = el;
+    return el;
+  }
+  function showArchiveTip(text, rect) {
+    const el = ensureArchiveTip();
+    if (archiveTipHideTimer) { clearTimeout(archiveTipHideTimer); archiveTipHideTimer = null; }
+    el.textContent = text;
+    el.style.display = 'block';
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const w = el.offsetWidth;
+    const h = el.offsetHeight;
+    let left = rect.left;
+    if (left + w > vw - 8) left = Math.max(8, vw - w - 8);
+    let top = rect.bottom + 6;
+    if (top + h > vh - 8) top = Math.max(8, rect.top - h - 6);
+    el.style.left = left + 'px';
+    el.style.top = top + 'px';
+  }
+  function hideArchiveTip() {
+    if (archiveTipHideTimer) { clearTimeout(archiveTipHideTimer); archiveTipHideTimer = null; }
+    if (archiveTipEl) archiveTipEl.style.display = 'none';
+  }
+
   // 渲染一条按天归档 / 月印象（带改、删按钮）
   function makeArchiveDiv(item, kind) {
     const div = document.createElement('div');
@@ -5341,7 +5356,12 @@
     const raw = item.raw || '';
     if (raw) {
       body.textContent = raw.length > 400 ? raw.slice(0, 400) + '…' : raw;
-      body.title = raw;
+      // 鼠标悬停时用浮层完整显示（原生 title 会和浮层叠在一起，所以不用 title）
+      div.addEventListener('mouseenter', () => showArchiveTip(raw, div.getBoundingClientRect()));
+      div.addEventListener('mouseleave', () => {
+        if (archiveTipHideTimer) clearTimeout(archiveTipHideTimer);
+        archiveTipHideTimer = setTimeout(hideArchiveTip, 180);
+      });
     } else {
       body.textContent = (item.themes || []).join('、');
     }

@@ -9,6 +9,7 @@ import {
   statSync,
   writeFileSync,
   appendFileSync,
+  promises as fsp,
 } from 'node:fs'
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -140,6 +141,9 @@ const DEFAULT_TUNE = {
   // 旧话头提醒：对方连着几轮都只短短应一声时，在动态尾巴里加一句「别一直揪着它往下说」。
   // 只加这一句，不压 token、不截短历史。设 false 可关掉。
   stance: true,
+  // TTS 音频缓存上限（MB）：超过后按最旧优先删掉，只留最近用到的音频。
+  // 缓存是可再生的（删了重播会重新合成），默认 100MB 足够。
+  ttsCacheMaxMb: 100,
 }
 
 const MAX_STORED_MESSAGES = 4000
@@ -315,7 +319,7 @@ const EPISODE_WINDOW = 40       // 每段（每次 LLM 调用）压缩的消息�
 const EPISODE_BACKFILL_MAX = 30 // 单次后台最多压多少段，防历史太长一次跑不完
 const MAX_EPISODES = 100        // L1 近期事件卡上限，超了向下沉降到 L2
 const EPISODE_SINK_DAYS = 60    // 超过 60 天的卡向下沉降
-const WEEKLY_MAX = 120          // L2 按天归档上限，超龄再沉到 L3
+const WEEKLY_MAX = 365         // L2 按天归档上限（一年），超龄再沉到 L3
 const RECALL_K = 5             // 每轮主动回忆最多注入几条
 const RECALL_THRESHOLD = 0.28  // 相关分低于此值就不注入，省 token
 // 新鲜度衰减：2 个月线性衰减，别让「昨天的一句错话」压过「上周的正确记忆」。
@@ -3237,7 +3241,11 @@ function sinkEpisodesToWeekly(mem) {
 }
 
 // L2 -> L3：超龄的按天归档合并成「月印象」，永不删除
+// 月印象先关闭（2026-12-22）：90 天前的按天归档继续留在 weekly 里，不拼成超长的月 raw。
+// 以后想恢复，把 MONTHLY_ARCHIVE_ENABLED 改回 true 即可。
+const MONTHLY_ARCHIVE_ENABLED = false
 function sinkWeeklyToMonthly(mem) {
+  if (!MONTHLY_ARCHIVE_ENABLED) return []
   const weekly = mem.weekly || []
   const now = Date.now()
   const keep = []
@@ -4510,7 +4518,81 @@ async function synthTts(text, opts = {}) {
     return await job
   } finally {
     if (TTS_INFLIGHT.get(hash) === job) TTS_INFLIGHT.delete(hash)
+    scheduleTtsPrune()
   }
+}
+
+const TTS_DIR_PATH = fileURLToPath(TTS_URL)
+let ttsPruneBusy = false
+let lastTtsPruneAt = 0
+
+// TTS 缓存清理：只保留最近的音频，总大小不超过上限（默认 100MB）。
+// 每个 hash 是一组（.mp3 + .txt）；按最近修改时间从新到旧保留，超出的整组删除。
+// 最近 protectMs 内写过的先不动（可能正在生成或刚生成）；缓存是可再生的，删了重播会重新合成。
+export async function pruneTtsCache(dir, maxBytes, opts = {}) {
+  const protectMs = opts && opts.protectMs != null ? Number(opts.protectMs) : 10 * 60 * 1000
+  const now = Date.now()
+  let entries
+  try { entries = await fsp.readdir(dir, { withFileTypes: true }) } catch { return { kept: 0, removed: 0, keptBytes: 0, removedBytes: 0 } }
+  const names = entries.filter((e) => e.isFile() && (e.name.endsWith('.mp3') || e.name.endsWith('.txt'))).map((e) => e.name)
+  // 并发 stat（几万个文件串行 stat 太慢）
+  const stats = new Array(names.length)
+  let si = 0
+  const statWorker = async () => {
+    while (si < names.length) {
+      const i = si++
+      try { stats[i] = await fsp.stat(join(dir, names[i])) } catch {}
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(64, names.length) }, statWorker))
+  const groups = new Map()
+  for (let i = 0; i < names.length; i++) {
+    const st = stats[i]
+    if (!st) continue
+    const name = names[i]
+    const hash = name.slice(0, -4)
+    const g = groups.get(hash) || { hash, size: 0, mtime: 0, files: [] }
+    g.size += st.size
+    g.files.push(name)
+    if (st.mtimeMs > g.mtime) g.mtime = st.mtimeMs
+    groups.set(hash, g)
+  }
+  const list = [...groups.values()].sort((a, b) => b.mtime - a.mtime)
+  let kept = 0, removed = 0, keptBytes = 0, removedBytes = 0
+  const toDelete = []
+  for (const g of list) {
+    const protect = protectMs > 0 && now - g.mtime < protectMs
+    if (protect || kept === 0 || keptBytes + g.size <= maxBytes) { kept++; keptBytes += g.size; continue }
+    for (const f of g.files) toDelete.push(f)
+    removed++; removedBytes += g.size
+  }
+  // 并发删（限制 32，别把磁盘 IO 打满）
+  let di = 0
+  const delWorker = async () => {
+    while (di < toDelete.length) {
+      const f = toDelete[di++]
+      try { await fsp.unlink(join(dir, f)) } catch {}
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(32, toDelete.length) }, delWorker))
+  return { kept, removed, keptBytes, removedBytes }
+}
+
+function ttsCacheMaxBytes() {
+  const mb = Number(tune().ttsCacheMaxMb)
+  return (Number.isFinite(mb) && mb > 0 ? mb : 100) * 1024 * 1024
+}
+
+// 节流：默认 5 分钟内最多扫一次目录（几万个文件，别每次合成完都全扫）
+function scheduleTtsPrune(force) {
+  if (ttsPruneBusy) return
+  const now = Date.now()
+  if (!force && now - lastTtsPruneAt < 5 * 60 * 1000) return
+  ttsPruneBusy = true
+  lastTtsPruneAt = now
+  pruneTtsCache(TTS_DIR_PATH, ttsCacheMaxBytes())
+    .catch(() => {})
+    .finally(() => { ttsPruneBusy = false })
 }
 
 const ASSETS = {
@@ -5028,6 +5110,8 @@ async function serveGet(request) {
 
 export function apply(ctx) {
   ensureDirs()
+  // 启动后清理一次 TTS 缓存（异步，不阻塞启动；把超出上限的旧音频删掉）
+  setTimeout(() => { try { scheduleTtsPrune(true) } catch {} }, 4000)
   // 上次没跑完的探索：标成 interrupted，等用户决定要不要生成残稿
   try { recoverInterrupted() } catch {}
   // 主对话自愈：每次启动都把 current 指回「主对话」。哪怕上次被测试/工具切走、或进程中途崩了，

@@ -111,6 +111,9 @@ const DEFAULT_TUNE = {
   maxTokens: 180,
   temperature: 1.0,
   reasoningEffort: 'low',
+  // 小小咪（flash）专用的思考档位（none / low / medium / high / max）；与 pro 的 reasoningEffort 分开，
+  // 切到 pro 不会把 flash 的档位带过去。用户要求 flash 用最高档，默认 max。
+  flashReasoningEffort: 'max',
   // 小雪糕（GPT）专用的思考档位（low / medium / high）；与 pro/flash 的 reasoningEffort 分开，
   // 切回小咪不会把 GPT 的档位带过去。设置-模型里选中小雪糕时可选。
   gptReasoningEffort: 'medium',
@@ -200,14 +203,21 @@ function isGptModel(model) {
   return m === 'gpt-6.3-astra' || /gpt|astra/.test(m)
 }
 
-// 思考档位按模型分开：GPT 用 gptReasoningEffort（默认 medium），pro/flash 沿用 reasoningEffort。
+// 思考档位按模型分开：GPT 用 gptReasoningEffort（默认 medium），flash 用 flashReasoningEffort（默认 max），
+// pro 沿用 reasoningEffort。flash 的档位单独存，切到 pro 时按 reasoningEffort 走。
 const GPT_EFFORTS = ['low', 'medium', 'high']
+const FLASH_EFFORTS = ['none', 'low', 'medium', 'high', 'max']
 function gptReasoningEffortOf(cfg) {
   const v = String((cfg && cfg.gptReasoningEffort) || '').trim().toLowerCase()
   return GPT_EFFORTS.includes(v) ? v : 'medium'
 }
-function reasoningEffortFor(model, cfg) {
+function flashReasoningEffortOf(cfg) {
+  const v = String((cfg && cfg.flashReasoningEffort) || '').trim().toLowerCase()
+  return FLASH_EFFORTS.includes(v) ? v : 'max'
+}
+export function reasoningEffortFor(model, cfg) {
   if (isGptModel(model)) return gptReasoningEffortOf(cfg)
+  if (/flash/i.test(String(model || ''))) return flashReasoningEffortOf(cfg)
   const v = String((cfg && cfg.reasoningEffort) || '').trim().toLowerCase()
   return v || 'high'
 }
@@ -5432,6 +5442,11 @@ async function tunePost(req, res) {
     const v = body.gptReasoningEffort.trim().toLowerCase()
     if (!GPT_EFFORTS.includes(v)) return sendJson(res, 400, { error: 'bad gptReasoningEffort' })
     patch.gptReasoningEffort = v
+  }
+  if (body && typeof body.flashReasoningEffort === 'string') {
+    const v = body.flashReasoningEffort.trim().toLowerCase()
+    if (!FLASH_EFFORTS.includes(v)) return sendJson(res, 400, { error: 'bad flashReasoningEffort' })
+    patch.flashReasoningEffort = v
   }
   if (!Object.keys(patch).length) return sendJson(res, 400, { error: 'nothing to update' })
   try {

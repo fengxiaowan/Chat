@@ -4728,7 +4728,7 @@
   const MEM_LABELS = [
     ['about_you', '关于对方'],
     ['how_to_talk', 'TA 说过的习惯'],
-    ['between_us', '你们之间'],
+    ['between_us', '我们之间'],
     ['about_me', '你自己'],
   ];
   function renderMem() {

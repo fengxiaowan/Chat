@@ -1164,7 +1164,7 @@ async function xqOver(ctx, req, res) {
       : '和棋'
 
   const system = promptText().replace('{memory}', memoryBlock(memory)) +
-    `\n\n你们刚下完一局中国象棋。结果是：${resultText}。\n\n你用你自己的口吻说一句收尾的话，自然一点，别念规则、别报结果、别总结。赢了别太得意，输了别嘴硬。\n\n只输出这一句话，不要引号、不要任何前缀。`
+    `\n\n你和对方刚下完一局中国象棋。结果是：${resultText}。\n\n你用你自己的口吻说一句收尾的话，自然一点，别念规则、别报结果、别总结。赢了别太得意，输了别嘴硬。\n\n只输出这一句话，不要引号、不要任何前缀。`
 
   const recent = history.slice(-12).map((m) => {
     const role = m.role === 'user' ? '对方' : '你'
@@ -1581,7 +1581,7 @@ function memoryBlock(notes) {
   const labels = {
     about_you: '关于对方',
     how_to_talk: 'TA 明确说过的习惯',
-    between_us: '你们之间',
+    between_us: '我们之间',
     about_me: '你自己',
   }
   const lines = []
@@ -1682,7 +1682,7 @@ const ASK_PASTE_BLOCK = `\n\n【有的网页你自己打不开，可以请对方
 // 精简版说明块（所有模型通用）：只保留触发标记和一行用法，细节省掉。
 const EXPLORE_PROMPT_BLOCK_GPT = `\n\n【出门探索】真想自己去查一件事时，单独一行写「探索：具体问题」（只写一个问题，一句话，别写空话）。这只是提议，对方点确认才出发；没有真想看的就正常聊，别每轮都提。`
 const ASK_PASTE_BLOCK_GPT = `\n\n【请对方帮你打开网页】遇到打不开的网站（要登录、反爬、付费墙），单独一行写「请贴：完整网址 | 为什么想看」。能自己 fetch 到的就别请人贴。`
-const MEMO_STUB_GPT = '【便签】你们有一张共用的便签纸；聊到便签或纸上的内容时，系统会把纸上的字给你看。'
+const MEMO_STUB_GPT = '【便签】你和对方有一张共用的便签纸；聊到便签或纸上的内容时，系统会把纸上的字给你看。'
 
 // 固定规则块：以前混在每轮的动态尾巴里，每轮都 miss；挪进静态前缀白吃缓存。
 const TIME_RULES_BLOCK = `【时间怎么算】
@@ -1690,7 +1690,7 @@ const TIME_RULES_BLOCK = `【时间怎么算】
 · 如果对方没明确说过睡醒，就别硬分「昨天/今天」，用「几小时前」「刚才」这种相对说法更稳。
 · 对方睡没睡，只以对方自己说的话为准，不要根据现在几点去猜。`
 const GAME_FALLBACK_BLOCK = '【关于棋局】如果对方提到下棋、复盘或这局怎么下的，你现在手上没有具体棋局面，直接说记不清或不知道，绝不许自己编造棋盘或结果。'
-const END_INSTRUCTION = '请用你自己的身份接着回。你说话时，「我」就是你，「你」就是对方，别把这两个字说反。'
+const END_INSTRUCTION = '请用你自己的身份接着回。你说话时，「我」就是你，「你」就是对方，「我们」是你和对方，别把这几个词说反。'
 
 export function buildStaticSystem(notes, extra = '', opts = {}) {
   // 顺序按「变的频率」排：固定人格 → 固定规则/说明 → 少变块（事实/便签/探索经历）→ 记忆 notes 放最后。
@@ -1745,7 +1745,7 @@ export function buildChatTail(o = {}) {
   if (o.gameText) parts.push(o.gameText)
   if (o.memoText) parts.push(o.memoText)
   if (o.quoteContextText) {
-    parts.push('【对方引用了一句你们之前说过的话】\n' + o.quoteContextText + '\n\n请结合这段话接话，不用再翻更多，找到答案就停。')
+    parts.push('【对方引用了一句我们之前说过的话】\n' + o.quoteContextText + '\n\n请结合这段话接话，不用再翻更多，找到答案就停。')
   }
   if (o.rejectedHintText) parts.push(o.rejectedHintText)
   if (o.stanceText) parts.push(o.stanceText)
@@ -1839,7 +1839,7 @@ export function buildTranscript(history) {
   // 只放聊天记录本身，不放时间、不放结尾指令：这两样每轮都会变，
   // 放在这里会把整段 transcript 的前缀打断，缓存就吃不到（它们挪到 buildChatTail 末尾）。
   const lines = []
-  lines.push('以下是你们之前的聊天记录。注意：每条前面「我」代表你自己，「对方」代表和你聊天的人：')
+  lines.push('以下是我们之前的聊天记录。注意：每条前面「我」代表你自己，「对方」代表和你聊天的人：')
   for (const m of history) {
     const role = m.role === 'user' ? '对方' : '我'
     const ts = formatTs(m.ts)
@@ -1954,7 +1954,7 @@ export async function buildGptTranscript(ctx, history) {
       saveTurnSummaries(store)
     }
   }
-  const lines = ['以下是你们之前的聊天记录。更早的轮次是压缩摘要，最近几轮是原文。「我」是你自己，「对方」是对方：']
+  const lines = ['以下是我们之前的聊天记录。更早的轮次是压缩摘要，最近几轮是原文。「我」是你自己，「对方」是对方：']
   const pushTurn = (t) => {
     const ts = formatTs(t.user.ts)
     const p = ts ? `[${ts}] ` : ''
@@ -3072,7 +3072,7 @@ function shelfMemoryBlock(query) {
     hits.sort((a, b) => b.score - a.score)
     const lines = hits.slice(0, 3).map(({ book, card }) =>
       `· 《${String(book.name).replace(/\.\w+$/, '')}》第${card.pageStart + 1}-${card.pageEnd + 1}页：${card.theme}——${card.content}`)
-    return '【你们一起读过的书，你记得这些（没读到的部分别编）】\n' + lines.join('\n') +
+    return '【我们一起读过的书，你记得这些（没读到的部分别编）】\n' + lines.join('\n') +
       '\n（这些是你读过的书留下的印象；不要主动长篇复述，对方问起就自然接，没读到的部分直说没读到。）'
   } catch { return '' }
 }
@@ -6591,10 +6591,10 @@ function gameBlock(game) {
     const over = !!game.over
     const winner = game.winner === 'user' ? '对方' : game.winner === 'assistant' ? '我' : game.winner === 'draw' ? '平局' : ''
     if (over) {
-      return `【你们刚下完一局五子棋，已经结束】结果：${winner}。棋面摘要（「我」=白、「对方」=黑）：\n${gomokuBoardSummary(b, size)}\n\n对方如果跟你复盘、问这局怎么下的，就照这个摘要如实说；记不清哪一步先后就说记不清，绝不许自己编一套棋路或结果。`
+      return `【你和对方刚下完一局五子棋，已经结束】结果：${winner}。棋面摘要（「我」=白、「对方」=黑）：\n${gomokuBoardSummary(b, size)}\n\n对方如果跟你复盘、问这局怎么下的，就照这个摘要如实说；记不清哪一步先后就说记不清，绝不许自己编一套棋路或结果。`
     }
     const turn = game.turn === 'user' ? '对方' : '我'
-    return `【你们正在下五子棋】棋盘 ${size}×${size}，行列都从 0 到 ${size - 1}。对方执黑、你执白。棋面摘要（「我」=白、「对方」=黑）：\n${gomokuBoardSummary(b, size)}\n现在轮到：${turn}。聊的时候自然带上棋局就行，别生硬汇报全部坐标、别念规则。`
+    return `【你和对方正在下五子棋】棋盘 ${size}×${size}，行列都从 0 到 ${size - 1}。对方执黑、你执白。棋面摘要（「我」=白、「对方」=黑）：\n${gomokuBoardSummary(b, size)}\n现在轮到：${turn}。聊的时候自然带上棋局就行，别生硬汇报全部坐标、别念规则。`
   }
   if (!game || game.kind !== 'tictactoe') return ''
   const b = Array.isArray(game.board) ? game.board : []
@@ -6603,10 +6603,10 @@ function gameBlock(game) {
   const over = !!game.over
   const winner = game.winner === 'user' ? '对方' : game.winner === 'assistant' ? '我' : game.winner === 'draw' ? '平局' : ''
   if (over) {
-      return `【你们刚下完一局井字棋，已经结束】结果：${winner}。最终棋盘如下（「对方」=对方、「我」=你自己、「·」=空位）：\n${boardToText(b)}\n\n对方如果跟你复盘、问这局怎么下的，就照这个最终棋盘如实说；记不清哪一步先后就说记不清，绝不许自己编一套棋路或结果。`
+      return `【你和对方刚下完一局井字棋，已经结束】结果：${winner}。最终棋盘如下（「对方」=对方、「我」=你自己、「·」=空位）：\n${boardToText(b)}\n\n对方如果跟你复盘、问这局怎么下的，就照这个最终棋盘如实说；记不清哪一步先后就说记不清，绝不许自己编一套棋路或结果。`
   }
   const turn = game.turn === 'user' ? '对方' : '我'
-  return `【你们正在下井字棋】棋盘如下（「对方」=对方、「我」=你自己、「·」=空位）：\n${boardToText(b)}\n现在轮到：${turn}。聊的时候自然带上棋局就行，别生硬汇报棋盘、别念规则。`
+  return `【你和对方正在下井字棋】棋盘如下（「对方」=对方、「我」=你自己、「·」=空位）：\n${boardToText(b)}\n现在轮到：${turn}。聊的时候自然带上棋局就行，别生硬汇报棋盘、别念规则。`
 }
 
 // 聊天时把当前便签内容注入给小喵，让她能「看到」纸上写了什么。
@@ -6614,7 +6614,7 @@ function memoBlock(memo) {
   if (!memo || typeof memo.content !== 'string') return ''
   const text = memo.content.trim().slice(0, 12000)
   if (!text) {
-    return `【你们有一张空白的便签纸，还没写任何字】对方刚开了一张新纸。\n\n如果聊到这张纸，你可以自然地讨论；往纸上写字由系统单独处理，你不需要在聊天里输出任何特殊标记。`
+    return `【你和对方有一张空白的便签纸，还没写任何字】对方刚开了一张新纸。\n\n如果聊到这张纸，你可以自然地讨论；往纸上写字由系统单独处理，你不需要在聊天里输出任何特殊标记。`
   }
   // 用作者记录还原「这张纸是怎么写出来的」
   const authors = (memo.events && Array.isArray(memo.events)) ? memo.events.slice(-30) : []
@@ -6629,7 +6629,7 @@ function memoBlock(memo) {
   } else {
     history = `（这张纸的完整内容是：）\n${text}`
   }
-  return `【你们有一张正在写的便签纸】下面是这张纸的来龙去脉（谁写了什么）：\n${history}\n\n你现在看到的纸上内容是：\n${text}\n\n【你要记住】\n· 上面标了「你自己（我）写的」是你之前写过的，「对方写的」是对方写的，别记反。\n· 不要复述、重复或抄写对方已经写的内容，那会让对方觉得你在敷衍。\n· 聊到这张纸时，要像知道它的前因后果一样，而不是第一次看见。\n\n【关于往纸上写】现在往纸上写是由系统单独处理的（对方会点按钮触发），你在聊天里只需要讨论纸上的内容，不需要自己用任何标记去写纸。`
+  return `【你和对方有一张正在写的便签纸】下面是这张纸的来龙去脉（谁写了什么）：\n${history}\n\n你现在看到的纸上内容是：\n${text}\n\n【你要记住】\n· 上面标了「你自己（我）写的」是你之前写过的，「对方写的」是对方写的，别记反。\n· 不要复述、重复或抄写对方已经写的内容，那会让对方觉得你在敷衍。\n· 聊到这张纸时，要像知道它的前因后果一样，而不是第一次看见。\n\n【关于往纸上写】现在往纸上写是由系统单独处理的（对方会点按钮触发），你在聊天里只需要讨论纸上的内容，不需要自己用任何标记去写纸。`
 }
 
 async function gameMove(ctx, req, res) {
@@ -6831,7 +6831,7 @@ async function gameOver(ctx, req, res) {
   const gameName = kind === 'gomoku' ? '五子棋' : '井字棋'
 
   const system = promptText().replace('{memory}', memoryBlock(memory)) +
-    `\n\n你们刚刚下完了一局${gameName}。结果是：${resultText}。\n\n【你现在只能说这一局棋的收尾话】\n· 必须围绕「这局棋结束了、结果是${resultText}」来说。\n· 赢了别太得意，输了别嘴硬，平局别硬夸。\n· 禁止接之前聊天的内容，禁止谈棋局以外的事，禁止自由发挥、禁止比喻人生、禁止说无关的话。\n· 一句话，8~20 个字。只输出这一句，不要引号、不要前缀。`
+    `\n\n你和对方刚刚下完了一局${gameName}。结果是：${resultText}。\n\n【你现在只能说这一局棋的收尾话】\n· 必须围绕「这局棋结束了、结果是${resultText}」来说。\n· 赢了别太得意，输了别嘴硬，平局别硬夸。\n· 禁止接之前聊天的内容，禁止谈棋局以外的事，禁止自由发挥、禁止比喻人生、禁止说无关的话。\n· 一句话，8~20 个字。只输出这一句，不要引号、不要前缀。`
 
   const recent = history.slice(-12).map((m) => {
     const role = m.role === 'user' ? '对方' : '你'

@@ -296,7 +296,7 @@ function stepSystemPrompt(toolsDesc, mode = 'web') {
       '· 记不清、翻不到，就如实搁下，别臆测。',
       '· 真的觉得来回翻都指向同一件事、没有新东西了，再 {"done":true}。',
       '',
-      '【方向优先】如果这次给了明确的主题词，第一步先围绕「这个主题词本身」想：它和你们之间有什么关系、该怎么在记忆里找它，别一上来就去翻最近聊的情绪话题。',
+      '【方向优先】如果这次给了明确的主题词，第一步先围绕「这个主题词本身」想：它和你跟对方有什么关系、该怎么在记忆里找它，别一上来就去翻最近聊的情绪话题。',
     ].join('\n')
   }
   return [
@@ -321,11 +321,11 @@ function stepSystemPrompt(toolsDesc, mode = 'web') {
     '· 如果发现了一个新的、值得以后继续想的问题，可以在 JSON 里加 "note":"那个新问题"。',
     '· 对方就在旁边，愿意当你的眼睛。遇到反爬/付费墙/只给摘要没正文/扫描版读不出、',
     '  而这篇又确实是关键时，别自己硬扛到空手而归——用 need_help 请对方帮你打开，把那个网址给他。',
-    '  这不是「麻烦人」，这就是你们说好的合作。一次探索最多请一次。',
+    '  这不是「麻烦人」，这就是你和对方说好的合作。一次探索最多请一次。',
     '',
     '【怎么不卡住】',
     '· 摘要里已经够说明问题的，就别再点进去——省一步。',
-    '· 如果这事跟你们之间聊过的有关，先用 search_threads 翻旧对话原文，',
+    '· 如果这事跟你和对方聊过的有关，先用 search_threads 翻旧对话原文，',
     '  那里的原话往往比任何理论都更能回答「我们当时到底怎么说的」。',
     '· fetch_page 打开长文（论文、综述）时，只会先给你第一页和文档 id。别以为「只读到开头」——',
     '  继续读用 read_doc（第 1 页 → 第 2 页 → …一页页翻），想找某段用 find_in_doc 搜关键词。',
@@ -367,7 +367,7 @@ function stepUserPrompt(meta, recentSteps) {
       ? String(meta.chatContext.map((m) => m.content).join(' ').slice(0, 800))
       : ''
     parts.push('【这次没有另外填方向】')
-    parts.push('如果出门前你们已经聊出了一个明确的、要弄明白的目标，就接着那个目标去做——不要另起一个新题。')
+    parts.push('如果出门前你和对方已经聊出了一个明确的、要弄明白的目标，就接着那个目标去做——不要另起一个新题。')
     if (ctxFocus) parts.push('（你出门前这段对话大概在说：' + ctxFocus + '）')
     parts.push('只有当对话里确实没有任何目标时，才自己找一个真正想弄明白的问题。')
   }
@@ -387,7 +387,7 @@ function stepUserPrompt(meta, recentSteps) {
       }
       parts.push('⚠️ 你的方向是上面那句「' + String(meta.direction).slice(0, 60) + '」。如果背景和它无关，完全忽略背景。')
     } else {
-      parts.push('【出门前你们在聊】')
+      parts.push('【出门前你和对方在聊】')
       parts.push('（标注说明：写「你自己之前说」的是你本人说过的话，不是对方说的；写「对方」的才是对方说的。别把你说过的话安到对方头上。）')
       for (const m of meta.chatContext.slice(-8)) {
         const who = m.role === 'user' ? '对方' : '你自己之前说'
@@ -570,7 +570,7 @@ function reportPrompt(meta, journal, reason) {
       : []),
     // 带上出门前在聊什么，回来才能接上话，而不是凭空讲一段。
     ...(Array.isArray(meta.chatContext) && meta.chatContext.length
-      ? ['', (inner ? '刚才你们在聊' : '出门前你们在聊') + '（写「你自己之前说」的是你说过的话，不是对方说的；写「对方」的才是他说的。别把你说过的话说成是他说的）：', ...meta.chatContext.slice(-6).map((m) => (m.role === 'user' ? '对方' : '你自己之前说') + '：' + String(m.content || '').slice(0, 120)), '']
+      ? ['', (inner ? '刚才你和对方在聊' : '出门前你和对方在聊') + '（写「你自己之前说」的是你说过的话，不是对方说的；写「对方」的才是他说的。别把你说过的话说成是他说的）：', ...meta.chatContext.slice(-6).map((m) => (m.role === 'user' ? '对方' : '你自己之前说') + '：' + String(m.content || '').slice(0, 120)), '']
       : ['']),
     (inner
       ? '请像想起一桩旧事、随口讲给亲近的人听，不要写报告、不要列 1234。'

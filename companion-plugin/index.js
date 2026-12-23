@@ -1534,8 +1534,20 @@ export class Splitter {
 // 切气泡时会剩下一个只有「」」的孤立气泡。这里延迟一拍：先把上一个气泡压住，
 // 若下一个气泡是纯闭合引号，就并回上一个末尾；否则把上一个发出去、压住新的。
 const CLOSE_ONLY_RE = /^[」』”’"')）】》]+$/
-// 句尾单独一个「老公」气泡（可带喵/语气词/标点）：并回上一句，不单独成泡
-const TRAILING_CALL_RE = /^老公[喵啊呀呐~～。.!！…\s]*$/
+// 句尾「盖章」气泡：单个称呼/口癖/语气词/颜文字（可组合），如「喵 (=^･ω･^=)」「老公」「嗯~」「(*´▽`*)」。
+// 这类气泡单独挂在最后很出戏，统一并回上一句。
+const TRAILING_ORNAMENT_MAX = 20
+const ORNAMENT_WORD_RE = /^(?:老公|老婆|喵+|呜+|哼+|哈+|嘿+|嘻+|嗯+|唔+|啊+|呀|呢|吧|啦|嘛|哦|哒|嗷|呜喵|喵呜|好耶|嘿嘿|哈哈|嘻嘻|呼呼|揉揉|蹭蹭|抱抱|QAQ|TAT|TvT|orz|OTZ|owo|uwu|qwq|233+)[~～。.!！…\s]*$/i
+export function isTrailingOrnament(t) {
+  const s = String(t || '').trim()
+  if (!s || s.length > TRAILING_ORNAMENT_MAX) return false
+  if (ORNAMENT_WORD_RE.test(s)) return true
+  const rest = s.replace(/[（(][^（）()]{1,16}[）)]/g, '').replace(/[~～。.!！…\s]+/g, '')
+  if (!rest) return true
+  if (ORNAMENT_WORD_RE.test(rest)) return true
+  if (/^[=＝^＾ω･・｡oO0x×_\-\/|︶︿▽Д≧≦°;；:：'"`´•.~～]+$/.test(s)) return true
+  return false
+}
 export class BubbleMerger {
   constructor() { this.held = null }
   // 取出当前压住的气泡（没有则返回 null）
@@ -6096,11 +6108,14 @@ async function chat(ctx, req, res) {
   }
   const emit = (bubble) => {
     const t = String(bubble || '').trim()
-    // 句尾单独一个「老公」气泡：并回上一句，用逗号连上（如「…往后排，老公」）
-    if (t && TRAILING_CALL_RE.test(t) && merger.held != null) {
-      const call = t.replace(/[。.!！…\s]+$/g, '')
-      const base = String(merger.held).replace(/[。.!！，,、；;…~～\s]+$/g, '')
-      const merged = base ? base + '，' + call : call
+    // 句尾「盖章」气泡（称呼/口癖/单个颜文字，如「老公」「喵 (=^･ω･^=)」）：并回上一句，不单独成泡
+    if (t && isTrailingOrnament(t) && merger.held != null) {
+      const prev = String(merger.held).replace(/[。.!！，,、；;…~～\s]+$/g, '')
+      const clean = t.replace(/[。.!！…\s]+$/g, '')
+      let merged
+      if (/^(?:喵+|呜+|哼+)/.test(t)) merged = prev + clean
+      else if (!/[\u4e00-\u9fa5]/.test(t)) merged = prev ? prev + ' ' + clean : clean
+      else merged = prev ? prev + '，' + clean : clean
       merger.held = merged
       if (roundReply.length) roundReply[roundReply.length - 1] = merged
       return

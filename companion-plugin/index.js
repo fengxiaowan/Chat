@@ -192,7 +192,8 @@ function threadMaxMessages() {
 // 【到边界了】段：目前对所有模型都先隐藏（pro/flash/gpt 三者统一，2026-12-20）。
 // 以后想恢复给 pro 用，把这里改回按模型判断即可。
 const NO_BOUNDARY_MODELS = new Set(['gpt-6.3-astra'])
-const CHAT_MODELS = new Set(['deepseek-flash', 'deepseek-v4-pro', ...NO_BOUNDARY_MODELS])
+// claude-fable-5-1：中继的 Claude Fable 5.1，直接透传给 standalone 的 mapModel（不含 pro/flash 字样，原样发）
+const CHAT_MODELS = new Set(['deepseek-flash', 'deepseek-v4-pro', ...NO_BOUNDARY_MODELS, 'claude-fable-5-1'])
 function modelHasBoundarySection(model) {
   return false
 }
@@ -205,6 +206,8 @@ function isGptModel(model) {
 
 // 思考档位按模型分开：GPT 用 gptReasoningEffort（默认 medium），flash 用 flashReasoningEffort（默认 max），
 // pro 沿用 reasoningEffort。flash 的档位单独存，切到 pro 时按 reasoningEffort 走。
+// claude-fable-5-1 走通用 reasoningEffort（tune.json 现为 high）；实测中继对它的 reasoning_effort/thinking 参数一律忽略
+// （传 none/minimal/low/high/max/乱码结果都相同），所以没有给它单独做档位选项。
 const GPT_EFFORTS = ['low', 'medium', 'high']
 const FLASH_EFFORTS = ['none', 'low', 'medium', 'high', 'max']
 function gptReasoningEffortOf(cfg) {

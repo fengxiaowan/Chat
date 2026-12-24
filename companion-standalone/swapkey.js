@@ -244,8 +244,8 @@ function patchCodexModels(p) {
   const changed = []
   for (const m of list) {
     const label = String(m.slug || '') + ' ' + String(m.display_name || '')
-    // 额外手动加的模型（如 gpt-6.3-astra）不跟着 pro/flash 槽位改，否则会被改成重复的 flash
-    if (/gpt|astra/i.test(label)) continue
+    // 额外手动加的模型（如 gpt-6.3-astra、claude-fable-5-1）不跟着 pro/flash 槽位改，否则会被改成重复的 flash
+    if (/gpt|astra|fable|claude/i.test(label)) continue
     const isPro = /pro/i.test(String(m.slug || '')) || /pro/i.test(String(m.display_name || ''))
     const target = isPro ? p.proModel : p.flashModel
     if (m.slug !== target) { changed.push(`${m.slug}→${target}`); m.slug = target }

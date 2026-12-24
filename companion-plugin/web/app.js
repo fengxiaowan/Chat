@@ -4201,8 +4201,8 @@
     const quoteText = pendingQuote ? pendingQuote.text : '';
     const quoteTs = pendingQuote ? pendingQuote.ts : '';
     const quoteShelf = pendingQuote && pendingQuote.shelf ? pendingQuote.shelf : null;
-    // 空框直接发送/回车 = 发「继续」（什么都不带时才补；带图片/文件/引用时不受影响）
-    if (!text && !images.length && !docs.length && !quoteText) text = '继续';
+    // 空框直接发送/回车 = 发「继续」（实际发出去的话是「嗯，你接着说」；带图片/文件/引用时不受影响）
+    if (!text && !images.length && !docs.length && !quoteText) text = '嗯，你接着说';
 
     // 【已断开】聊天框粘贴大文本自动转文档：用户反馈不好用，暂时关闭，不再判定纯文本。
     // 代码原样保留，日后要恢复把 BIG_TEXT_AS_DOC_ENABLED 改回 true 即可。

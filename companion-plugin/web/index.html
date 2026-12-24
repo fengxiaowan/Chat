@@ -292,11 +292,29 @@
           <button id="credit-threshold-save" class="mini" type="button">保存</button>
         </div>
         <div class="credit-row">
-          <input id="credit-token" type="password" placeholder="令牌过期时：粘贴新的 airrelay_token" autocomplete="off">
-          <button id="credit-token-save" class="mini" type="button">保存</button>
+          <button id="credit-get-toggle" class="field-toggle" type="button">获取令牌 <em class="tag">一键登录 / 手动粘贴</em> <span class="arrow">▸</span></button>
         </div>
-        <p class="hint credit-token-hint">在 tmai 网页按 F12 打开控制台，粘这行回车即可取到当前令牌：</p>
-        <code id="credit-token-expr" class="credit-code">localStorage.getItem('airrelay_token')</code>
+        <div id="credit-get-body" hidden>
+          <p class="hint credit-token-hint"><b>一键获取</b>：填 tmai 面板的网址（直接粘地址栏整条也行）、邮箱、密码，点「登录并获取」就会自动登录拿令牌并存好（过期会自动续）。网址换了就改上面这栏再点一次。</p>
+          <div class="credit-row">
+            <label class="credit-th-label" for="credit-base">网址</label>
+            <input id="credit-base" type="text" placeholder="比如 http://222.211.75.52:28888" autocomplete="off">
+          </div>
+          <div class="credit-row">
+            <input id="credit-email" type="email" placeholder="tmai 登录邮箱" autocomplete="username">
+            <input id="credit-password" type="password" placeholder="tmai 密码（已存过可留空）" autocomplete="current-password">
+          </div>
+          <div class="credit-row">
+            <button id="credit-login" class="mini" type="button">登录并获取</button>
+            <span id="credit-login-msg" class="hint" style="margin:0"></span>
+          </div>
+          <p class="hint credit-token-hint">也可以手动粘令牌（tmai 网页按 F12，在控制台粘这行回车）：</p>
+          <code id="credit-token-expr" class="credit-code">localStorage.getItem('airrelay_token')</code>
+          <div class="credit-row">
+            <input id="credit-token" type="password" placeholder="粘贴新的 airrelay_token" autocomplete="off">
+            <button id="credit-token-save" class="mini" type="button">保存</button>
+          </div>
+        </div>
         <div class="credit-row">
           <button id="credit-refresh" class="mini" type="button">刷新</button>
           <span class="hint" style="margin:0">查询余额不消耗积分</span>

@@ -5692,6 +5692,7 @@
   bindFoldToggle('body-toggle', 'body-body');
   bindFoldToggle('model-toggle', 'model-body');
   bindFoldToggle('credit-toggle', 'credit-body');
+  bindFoldToggle('credit-get-toggle', 'credit-get-body');
 
   // ---------- 积分看板：设置里随时看剩余积分 + 阈值提醒（只读，不消耗模型积分） ----------
   function creditHint(t) {
@@ -5741,6 +5742,13 @@
     }
     const thInp = $('credit-threshold');
     if (thInp && document.activeElement !== thInp && d.threshold != null) thInp.value = d.threshold;
+    const acc = d.account || {};
+    const baseInp = $('credit-base'), emailInp = $('credit-email');
+    // 只在输入框为空时才回填默认值：面板每 15 秒刷新一次积分，不能把用户正在改的网址/邮箱冲掉
+    if (baseInp && acc.base && !String(baseInp.value || '').trim()) baseInp.value = acc.base;
+    if (emailInp && acc.email && !String(emailInp.value || '').trim()) emailInp.value = acc.email;
+    const pwInp = $('credit-password');
+    if (pwInp && acc.hasPassword) pwInp.placeholder = 'tmai 密码（已存过，留空沿用）';
   }
   async function loadCredit(force) {
     try {
@@ -5765,6 +5773,29 @@
       });
       if (r.ok) { if (inp) inp.value = ''; await loadCredit(true); }
     } catch {}
+  });
+  const creditLoginBtn = $('credit-login');
+  if (creditLoginBtn) creditLoginBtn.addEventListener('click', async () => {
+    const msg = $('credit-login-msg');
+    const val = (id) => String((($(id) && $(id).value) || '')).trim();
+    const body = { base: val('credit-base'), email: val('credit-email'), password: String((($('credit-password') && $('credit-password').value) || '')) };
+    if (msg) msg.textContent = '正在登录…';
+    try {
+      const r = await fetch(BASE + '/credit-login', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+      });
+      const d = await r.json().catch(() => null);
+      if (d && d.ok) {
+        if ($('credit-password')) $('credit-password').value = '';
+        if ($('credit-base') && d.account && d.account.base) $('credit-base').value = d.account.base;
+        if ($('credit-email') && d.account && d.account.email) $('credit-email').value = d.account.email;
+        const bal = d.balance || {};
+        if (msg) msg.textContent = bal.error ? ('登录成功，但读余额失败：' + bal.error) : ('登录成功，剩余积分 ' + Number(bal.remaining).toFixed(2));
+        renderCredit(d);
+      } else if (msg) {
+        msg.textContent = '没成功：' + ((d && d.error) || ('http ' + r.status));
+      }
+    } catch (e) { if (msg) msg.textContent = '请求失败：' + ((e && e.message) || e); }
   });
   const creditThresholdSave = $('credit-threshold-save');
   if (creditThresholdSave) creditThresholdSave.addEventListener('click', async () => {

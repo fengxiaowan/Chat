@@ -1,0 +1,13 @@
+{"t":"2026-12-23T22:29:17.110Z","idx":1,"salt":"r6","note":"r6 第1次（当前 salt，看是否已有缓存）","sysChars":6215,"prompt":8470,"hit":0,"miss":8470,"credit":9.44,"totalCredit":9.44,"completion":10,"ms":6810,"status":200,"text":"好"}
+{"t":"2026-12-23T22:29:39.120Z","idx":2,"salt":"r6","note":"r6 第2次（15秒后，看是否焐热）","sysChars":6215,"prompt":5068,"hit":4966,"miss":102,"credit":0.42,"totalCredit":9.86,"completion":5,"ms":6996,"status":200,"text":"好"}
+{"t":"2026-12-23T22:30:09.027Z","idx":3,"salt":"r6","note":"r6 第3次（15秒后，看是否稳定命中）","sysChars":6215,"prompt":8470,"hit":0,"miss":8470,"credit":9.44,"totalCredit":19.3,"completion":10,"ms":14897,"status":200,"text":"好"}
+{"t":"2026-12-23T22:33:14.173Z","idx":4,"salt":"r6","note":"r6 第4次（隔3分钟，看缓存是否还在）","sysChars":6215,"prompt":5068,"hit":4966,"miss":102,"credit":0.42,"totalCredit":19.72,"completion":5,"ms":5134,"status":200,"text":"好"}
+{"t":"2026-12-23T22:34:12.594Z","idx":5,"salt":"r7","note":"r7 第1次（换 salt 后第一次）","sysChars":6215,"prompt":8470,"hit":0,"miss":8470,"credit":9.44,"totalCredit":29.16,"completion":10,"ms":43405,"status":200,"text":"好"}
+{"t":"2026-12-23T22:34:40.441Z","idx":6,"salt":"r7","note":"r7 第2次（15秒后，看新 salt 是否焐热）","sysChars":6215,"prompt":8470,"hit":0,"miss":8470,"credit":9.44,"totalCredit":38.6,"completion":10,"ms":12831,"status":200,"text":"好"}
+{"t":"2026-12-23T22:35:02.347Z","idx":7,"salt":"r7","note":"r7 第3次（15秒后，看是否稳定）","sysChars":6215,"prompt":5068,"hit":4966,"miss":102,"credit":0.42,"totalCredit":39.02,"completion":5,"ms":6893,"status":200,"text":"好"}
+{"t":"2026-12-23T22:35:31.700Z","idx":8,"salt":"r6","note":"r6 第5次（切回旧 salt，看旧缓存还在不在）","sysChars":6215,"prompt":5068,"hit":4966,"miss":102,"credit":0.42,"totalCredit":39.44,"completion":5,"ms":14352,"status":200,"text":"好"}
+{"t":"2026-12-23T22:36:00.143Z","idx":9,"salt":"r7","note":"r7 第4次（再切回 r7，看 r7 缓存还在不在）","sysChars":6215,"prompt":5068,"hit":4966,"miss":102,"credit":0.42,"totalCredit":39.86,"completion":5,"ms":13440,"status":200,"text":"好"}
+{"t":"2026-12-23T22:36:25.469Z","round":2,"idx":1,"salt":"r6","prompt":5068,"hit":4966,"miss":102,"credit":0.42,"totalCredit":0.42,"ms":7242,"status":200}
+{"t":"2026-12-23T22:36:46.119Z","round":2,"idx":2,"salt":"r6","prompt":5068,"hit":4966,"miss":102,"credit":0.42,"totalCredit":0.84,"ms":10633,"status":200}
+{"t":"2026-12-23T22:37:03.697Z","round":2,"idx":3,"salt":"r6","prompt":5068,"hit":4966,"miss":102,"credit":0.42,"totalCredit":1.26,"ms":7569,"status":200}
+{"t":"2026-12-23T22:37:19.395Z","round":2,"idx":4,"salt":"r6","prompt":5068,"hit":4966,"miss":102,"credit":0.42,"totalCredit":1.68,"ms":5696,"status":200}

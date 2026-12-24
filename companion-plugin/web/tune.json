@@ -11,7 +11,7 @@
   "stance": true,
   "ttsCacheMaxMb": 100,
   "gptAutoFallback": false,
-  "gptCostWarnCredit": 20,
+  "gptCostWarnCredit": 30,
   "temperature": 1,
   "reasoningEffort": "high",
   "flashReasoningEffort": "max",
@@ -30,6 +30,6 @@
   "chillPort": 39540,
   "warudoPort": 39539,
   "screenCmd": false,
-  "gptAutoSwitch": true,
-  "gptRouteSalt": ""
+  "gptAutoSwitch": false,
+  "gptRouteSalt": "r6"
 }

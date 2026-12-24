@@ -144,7 +144,7 @@ const DEFAULT_TUNE = {
   gptAutoFallback: false,
   // GPT 单条花费提醒：单条 GPT 积分达到这个数就在顶部提示一次（只读 server.log，不花钱）。
   // 0 可关掉。2026-12-23 用户确认：阈值 20（正常一条 4~5 分，慢窗口一条 17~22 分）。
-  gptCostWarnCredit: 20,
+  gptCostWarnCredit: 30,
   // 发现 GPT 单条超阈值（疑似被分到慢窗口）时，自动把 system 开头换个「暗号」，
   // 让中继按新前缀重新分配节点（实测换前缀即可回到正常通道）。不额外发请求、不花钱。
   gptAutoSwitch: true,
@@ -4663,7 +4663,8 @@ const TMAI_TOKEN_URL = new URL('./data/tmai-token.txt', import.meta.url)
 const CREDIT_LEDGER_URL = new URL('./data/credit-ledger.json', import.meta.url)
 const CREDIT_ALERT_URL = new URL('./data/credit-alert.json', import.meta.url)
 const SERVER_LOG_URL = new URL('../companion-standalone/server.log', import.meta.url)
-const TMAI_API = 'https://tmai.ffuf.cn/api'
+const TMAI_ACCOUNT_URL = new URL('./data/tmai-account.json', import.meta.url)
+const TMAI_DEFAULT_BASE = 'https://tmai.ffuf.cn'
 const NOTIFY_TURN_PS1 = 'C:\\Users\\lyy44\\.workbuddy-ai\\hooks\\notify-turn.ps1'
 const DEFAULT_CREDIT_THRESHOLD = 500
 let creditBalanceCache = { at: 0, data: null }
@@ -4676,6 +4677,62 @@ function writeTmaiToken(tok) {
   try { mkdirSync(new URL('./data', import.meta.url), { recursive: true }) } catch {}
   writeFileSync(TMAI_TOKEN_URL, String(tok || '').trim())
   creditBalanceCache = { at: 0, data: null }
+}
+// ---------- tmai 账号（可选「一键登录」） ----------
+// 网址 + 邮箱 + 密码存在本机 data/tmai-account.json，用来换 airrelay_token（约 24 小时过期，过期自动续）。
+// 中继换域名时，在设置里改一下「网址」再点「登录并获取」即可（邮箱/密码留空 = 沿用已存的）。
+function normalizeTmaiBase(v) {
+  let s = String(v || '').trim()
+  if (!s) return ''
+  if (!/^https?:\/\//i.test(s)) s = /^\d{1,3}(\.\d{1,3}){3}(:\d+)?([/?#]|$)/.test(s) ? 'http://' + s : 'https://' + s
+  try {
+    const u = new URL(s)
+    // 只取 协议+域名+端口：用户常直接从地址栏粘 /dashboard、/login 这类页面路径，接口永远在 origin + /api 下
+    return u.origin
+  } catch { return '' }
+}
+function loadTmaiAccount() {
+  try {
+    const j = JSON.parse(readFileSync(TMAI_ACCOUNT_URL, 'utf8')) || {}
+    return {
+      base: normalizeTmaiBase(j.base) || TMAI_DEFAULT_BASE,
+      email: String(j.email || '').trim(),
+      password: String(j.password || ''),
+    }
+  } catch { return { base: TMAI_DEFAULT_BASE, email: '', password: '' } }
+}
+function saveTmaiAccount(a) {
+  try { mkdirSync(new URL('./data', import.meta.url), { recursive: true }) } catch {}
+  writeFileSync(TMAI_ACCOUNT_URL, JSON.stringify({ base: normalizeTmaiBase(a.base) || TMAI_DEFAULT_BASE, email: String(a.email || ''), password: String(a.password || '') }))
+}
+async function tmaiLogin(email, password, base) {
+  const b = normalizeTmaiBase(base) || TMAI_DEFAULT_BASE
+  const dbg = (o) => { try { appendFileSync(new URL('./data/tmai-login-debug.log', import.meta.url), `[${new Date().toISOString()}] ${JSON.stringify(o)}\n`) } catch {} }
+  try {
+    const r = await fetch(b + '/api/auth/login', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        Origin: b,
+        Referer: b + '/login',
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36',
+      },
+      body: JSON.stringify({ email, password }),
+      signal: AbortSignal.timeout(12000),
+    })
+    const ct = r.headers.get('content-type') || ''
+    const text = await r.text().catch(() => '')
+    let j = null
+    try { j = JSON.parse(text) } catch {}
+    const d = j && typeof j === 'object' && j.data && typeof j.data === 'object' ? j.data : null
+    const tok = j && (j.token || j.access_token || (d && (d.token || d.access_token)))
+    // 调试日志：只记结构，不记 token/密码
+    dbg({ b, status: r.status, ct, len: text.length, json: !!j, keys: j && typeof j === 'object' ? Object.keys(j) : [], dataKeys: d ? Object.keys(d) : [], hasToken: !!tok, err: j && (j.error || j.message) ? String(j.error || j.message).slice(0, 100) : undefined, head: j ? undefined : text.slice(0, 120) })
+    if (tok) return { token: String(tok), base: b }
+    if (r.ok) return { error: (j && (j.error || j.message)) || 'login_bad_response' }
+    return { error: (j && (j.error || j.message)) || ('http_' + r.status) }
+  } catch (e) { dbg({ b, error: String((e && e.message) || e).slice(0, 120) }); return { error: 'network' } }
 }
 function loadCreditLedger() {
   try {
@@ -4792,7 +4849,7 @@ export function rotateGptRouteSalt() {
   return next
 }
 // 单条 GPT 花费达到阈值时给一条顶部轻提示；不切模型。
-// 开启 gptAutoSwitch 时自动换一次通道暗号（最多连续换 2 次），换完还贵就停手并提示找小瓦。
+// 开启 gptAutoSwitch 时自动换一次通道暗号（最多连续换 2 次），换完还贵就停手并提示建议调试。
 function maybeGptCostNotice(turnStart, res) {
   const cfg = tune()
   const threshold = Number(cfg.gptCostWarnCredit)
@@ -4830,7 +4887,7 @@ function maybeGptCostNotice(turnStart, res) {
       const ok = now - Number(st.lastStuckAt || 0) >= GPT_COST_WARN_COOLDOWN_MS
       if (!ok) return
       st.lastStuckAt = now
-      text += `；已经连续 ${streak} 条超过 ${threshold} 积分，自动换通道还没立刻好，先别急着聊 GPT，找小瓦看看`
+      text += `；已经连续 ${streak} 条超过 ${threshold} 积分，自动换通道还没立刻好，先别急着聊 GPT，建议调试一下`
     } else {
       // streak === 1 但这一条已经换过通道（同一轮重复进入），静默处理
       return
@@ -4870,31 +4927,52 @@ function rollCreditRound(model) {
 async function fetchTmaiBalance(force) {
   const now = Date.now()
   if (!force && creditBalanceCache.data && now - creditBalanceCache.at < 45000) return creditBalanceCache.data
-  const token = readTmaiToken()
-  if (!token) return { error: 'no_token' }
-  try {
-    const r = await fetch(TMAI_API + '/user/packages', {
-      headers: { Authorization: 'Bearer ' + token },
-      signal: AbortSignal.timeout(8000),
-    })
-    if (r.status === 401 || r.status === 403) return { error: 'token_expired' }
-    if (!r.ok) return { error: 'http_' + r.status }
-    const arr = await r.json().catch(() => null)
-    const list = Array.isArray(arr) ? arr : (arr && Array.isArray(arr.data) ? arr.data : [])
-    const pk = list.find((x) => x && !x.expired) || list[0]
-    if (!pk) return { error: 'no_package' }
-    const pkg = pk.package || {}
-    const data = {
-      name: String(pkg.name || pk.name || ''),
-      remaining: Number(pk.remaining_credit != null ? pk.remaining_credit : 0),
-      used: Number(pk.credit_used != null ? pk.credit_used : 0),
-      limit: Number(pkg.daily_credit_limit || 0),
-      resetAt: pk.next_reset_at || '',
-      at: now,
+  const acc = loadTmaiAccount()
+  const base = acc.base || TMAI_DEFAULT_BASE
+  let token = readTmaiToken()
+  if (!token) {
+    // 没令牌但有存好的账号：自动登录一次拿令牌
+    if (!acc.email || !acc.password) return { error: 'no_token' }
+    const lg = await tmaiLogin(acc.email, acc.password, acc.base)
+    if (!lg.token) return { error: 'no_token' }
+    writeTmaiToken(lg.token)
+    token = lg.token
+  }
+  const query = async (tk) => {
+    try {
+      const r = await fetch(base + '/api/user/packages', {
+        headers: { Authorization: 'Bearer ' + tk },
+        signal: AbortSignal.timeout(8000),
+      })
+      if (r.status === 401 || r.status === 403) return { error: 'token_expired' }
+      if (!r.ok) return { error: 'http_' + r.status }
+      const arr = await r.json().catch(() => null)
+      const list = Array.isArray(arr) ? arr : (arr && Array.isArray(arr.data) ? arr.data : [])
+      const pk = list.find((x) => x && !x.expired) || list[0]
+      if (!pk) return { error: 'no_package' }
+      const pkg = pk.package || {}
+      return {
+        name: String(pkg.name || pk.name || ''),
+        remaining: Number(pk.remaining_credit != null ? pk.remaining_credit : 0),
+        used: Number(pk.credit_used != null ? pk.credit_used : 0),
+        limit: Number(pkg.daily_credit_limit || 0),
+        resetAt: pk.next_reset_at || '',
+        at: now,
+      }
+    } catch { return { error: 'network' } }
+  }
+  let data = await query(token)
+  if (data.error === 'token_expired' && acc.email && acc.password) {
+    // 令牌过期（约 24 小时）：用存好的账号自动重新登录，续上新令牌后重查一次
+    const lg = await tmaiLogin(acc.email, acc.password, acc.base)
+    if (lg.token) {
+      writeTmaiToken(lg.token)
+      data = await query(lg.token)
     }
-    creditBalanceCache = { at: now, data }
-    return data
-  } catch { return { error: 'network' } }
+  }
+  if (data.error) return data
+  creditBalanceCache = { at: now, data }
+  return data
 }
 // 低于阈值提醒：阈值存在 data/credit-alert.json，随时可改；只在「跌破阈值」时提醒一次，
 // 回到阈值以上（或改了阈值）后重置，所以调大测试→调小关闭都能立即生效。
@@ -4971,11 +5049,13 @@ function checkCreditAlertSoon() {
 async function creditSnapshot(force) {
   const balance = await fetchTmaiBalance(!!force)
   const alert = checkCreditAlert(balance)
+  const acc = loadTmaiAccount()
   return {
     balance,
     alert,
     threshold: alert.threshold,
     hasToken: !!readTmaiToken(),
+    account: { base: acc.base, email: acc.email, hasPassword: !!acc.password },
   }
 }
 async function creditThresholdPost(req, res) {
@@ -4998,6 +5078,26 @@ async function creditTokenPost(req, res) {
   const token = String((body && body.token) || '').trim().slice(0, 2000)
   if (!token) return sendJson(res, 400, { error: 'empty token' })
   writeTmaiToken(token)
+  const snap = await creditSnapshot(true)
+  return sendJson(res, 200, { ok: true, ...snap })
+}
+// 一键登录：用 tmai 账号（邮箱+密码）走它们的登录接口换 airrelay_token，保存并立刻查余额。
+// body: { base?, email?, password? }，留空的字段沿用已存的账号。
+async function creditLoginPost(req, res) {
+  let body
+  try { body = await readJson(req) } catch { return sendJson(res, 400, { error: 'bad json' }) }
+  const saved = loadTmaiAccount()
+  const baseInput = body && body.base != null && String(body.base).trim() ? String(body.base).trim() : saved.base
+  const base = normalizeTmaiBase(baseInput)
+  if (!base) return sendJson(res, 400, { error: '网址格式不对，比如 https://tmai.ffuf.cn' })
+  const email = String((body && body.email) || '').trim() || saved.email
+  const password = (body && body.password) || saved.password
+  if (!email || !password) return sendJson(res, 400, { error: '请填 tmai 邮箱和密码' })
+  const lg = await tmaiLogin(email, password, base)
+  if (!lg.token) return sendJson(res, 200, { ok: false, error: lg.error || '登录失败' })
+  writeTmaiToken(lg.token)
+  saveTmaiAccount({ base: lg.base, email, password })
+  creditBalanceCache = { at: 0, data: null }
   const snap = await creditSnapshot(true)
   return sendJson(res, 200, { ok: true, ...snap })
 }
@@ -5294,7 +5394,7 @@ export function apply(ctx) {
       handler: (req, res) => handlePost(ctx, 'explore-report', req, res),
     }),
   )
-  for (const name of ['chat', 'notes', 'save', 'model', 'mem-edit', 'episode-edit', 'archive-edit', 'credit-token', 'credit-threshold', 'game-move', 'game-over', 'memo', 'memo-write', 'body-relay', 'bodytest', 'tune', 'drawing', 'draw-ai', 'chat-bg', 'album', 'xq-say', 'xq-over', 'facts', 'walkmap', 'page-request', 'doc', 'shelf']) {
+  for (const name of ['chat', 'notes', 'save', 'model', 'mem-edit', 'episode-edit', 'archive-edit', 'credit-token', 'credit-login', 'credit-threshold', 'game-move', 'game-over', 'memo', 'memo-write', 'body-relay', 'bodytest', 'tune', 'drawing', 'draw-ai', 'chat-bg', 'album', 'xq-say', 'xq-over', 'facts', 'walkmap', 'page-request', 'doc', 'shelf']) {
     disposers.push(
       ctx.webServer.register({
         kind: 'exact',
@@ -5348,6 +5448,7 @@ async function handlePost(ctx, name, req, res) {
   if (name === 'episode-edit') return episodeEdit(ctx, req, res)
   if (name === 'archive-edit') return archiveEdit(req, res)
   if (name === 'credit-token') return creditTokenPost(req, res)
+  if (name === 'credit-login') return creditLoginPost(req, res)
   if (name === 'credit-threshold') return creditThresholdPost(req, res)
   if (name === 'album') return albumPost(req, res)
 }

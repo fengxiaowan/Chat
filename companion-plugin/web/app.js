@@ -5877,7 +5877,6 @@
     'deepseek-v4-pro': 'pro',
     'deepseek-flash': 'flash',
     'gpt-6.3-astra': 'gpt',
-    'claude-fable-5-1': 'fable',
   };
   function modelShortTag(m) {
     const id = String(m || '');

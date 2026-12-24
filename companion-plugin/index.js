@@ -192,7 +192,8 @@ function threadMaxMessages() {
 // 【到边界了】段：目前对所有模型都先隐藏（pro/flash/gpt 三者统一，2026-12-20）。
 // 以后想恢复给 pro 用，把这里改回按模型判断即可。
 const NO_BOUNDARY_MODELS = new Set(['gpt-6.3-astra'])
-// claude-fable-5-1：中继的 Claude Fable 5.1，直接透传给 standalone 的 mapModel（不含 pro/flash 字样，原样发）
+// claude-fable-5-1：中继的 Claude Fable 5.1，直接透传给 standalone 的 mapModel（不含 pro/flash 字样，原样发）。
+// 2026-12-24 应对方要求已从小咪网页的模型菜单/设置里隐藏（仅保留后端白名单，网页上看不到入口）
 const CHAT_MODELS = new Set(['deepseek-flash', 'deepseek-v4-pro', ...NO_BOUNDARY_MODELS, 'claude-fable-5-1'])
 function modelHasBoundarySection(model) {
   return false

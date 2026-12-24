@@ -31,5 +31,5 @@
   "warudoPort": 39539,
   "screenCmd": false,
   "gptAutoSwitch": false,
-  "gptRouteSalt": "r6"
+  "gptRouteSalt": ""
 }

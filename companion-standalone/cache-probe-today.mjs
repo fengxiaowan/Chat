@@ -165,8 +165,56 @@ async function runGptReal() {
   console.log('gpt-real 阶段累计积分', total.toFixed(2))
 }
 
+async function runAbtest() {
+  console.log('=== 阶段 abtest：三模型同输入对照（system 去前缀） ===')
+  const full = fs.readFileSync(path.join(dir, '../companion-plugin/data/_prompt_debug_full.jsonl'), 'utf8').trim().split('\n')
+  const last = JSON.parse(full[full.length - 1])
+  const baseSystem = last.system.replace(/^\[#r\d+\]\s*/, '').trim()
+  console.log(`无前缀真实 system=${baseSystem.length} 字符，对 flash/pro/gpt 各发 2 次完全相同的消息`)
+  const msg = [{ role: 'system', content: baseSystem }, anchorUser, A, SHORT_USER]
+  let total = 0
+  const groups = [
+    { model: 'deepseek-v4.1-flash', tag: 'flash' },
+    { model: 'deepseek-v4-pro', tag: 'pro' },
+    { model: 'gpt-6.3-astra', tag: 'gpt' },
+  ]
+  for (const g of groups) {
+    for (let i = 1; i <= 2; i++) {
+      const { credit } = await call(msg, `${g.tag}-np-${i}`, { model: g.model })
+      total += credit
+      if (total >= BUDGET) { console.log('预算到顶，停'); return total }
+      await new Promise((r) => setTimeout(r, 1500))
+    }
+  }
+  console.log('abtest 阶段累计积分', total.toFixed(2))
+  return total
+}
+
+async function runSalt() {
+  console.log('=== 阶段 salt：验证前缀对当前渠道 GPT 命中是否有用 ===')
+  const full = fs.readFileSync(path.join(dir, '../companion-plugin/data/_prompt_debug_full.jsonl'), 'utf8').trim().split('\n')
+  const last = JSON.parse(full[full.length - 1])
+  const baseSystem = last.system.replace(/^\[#r\d+\]\s*/, '').trim()
+  console.log(`无前缀真实 system=${baseSystem.length} 字符，用 r1/r2/r3 各发 2 次相同短 user`)
+  let total = 0
+  for (const salt of ['r1', 'r2', 'r3']) {
+    const sys = `[#${salt}] ` + baseSystem
+    const msg = [{ role: 'system', content: sys }, anchorUser, A, SHORT_USER]
+    for (let i = 1; i <= 2; i++) {
+      const { credit } = await call(msg, `salt-${salt}-${i}`, { model: 'gpt-6.3-astra' })
+      total += credit
+      if (total >= 50) { console.log('预算到顶，停'); return total }
+      await new Promise((r) => setTimeout(r, 1500))
+    }
+  }
+  console.log('salt 阶段累计积分', total.toFixed(2))
+  return total
+}
+
 if (stage === 'min') await runMin()
 else if (stage === 'pro-min') await runProMin()
 else if (stage === 'gpt-real') await runGptReal()
 else if (stage === 'real') await runReal()
+else if (stage === 'abtest') await runAbtest()
+else if (stage === 'salt') await runSalt()
 else console.log('未知阶段：', stage)

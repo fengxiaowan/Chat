@@ -1552,13 +1552,16 @@ const CLOSE_ONLY_RE = /^[」』”’"')）】》]+$/
 // 这类气泡单独挂在最后很出戏，统一并回上一句。
 const TRAILING_ORNAMENT_MAX = 20
 const ORNAMENT_WORD_RE = /^(?:老公|老婆|喵+|呜+|哼+|哈+|嘿+|嘻+|嗯+|唔+|啊+|呀|呢|吧|啦|嘛|哦|哒|嗷|呜喵|喵呜|好耶|嘿嘿|哈哈|嘻嘻|呼呼|揉揉|蹭蹭|抱抱|QAQ|TAT|TvT|orz|OTZ|owo|uwu|qwq|233+)[~～。.!！…\s]*$/i
+// 称呼/口癖/笑声的组合（如「老公哈哈」「老公喵」「哈哈老公」）：多个装饰词拼在一起也只算一个句尾盖章。
+const ORNAMENT_TOKEN = '(?:老公|老婆|喵+|呜+|哼+|哈+|嘿+|嘻+|嗯+|唔+|啊+|呀|呢|吧|啦|嘛|哦|哒|嗷|呜喵|喵呜|好耶|嘿嘿|哈哈|嘻嘻|呼呼|揉揉|蹭蹭|抱抱|QAQ|TAT|TvT|orz|OTZ|owo|uwu|qwq|233+)'
+const ORNAMENT_SEQ_RE = new RegExp('^(?:' + ORNAMENT_TOKEN + '[~～。.!！…，,、\\s]*)+$', 'i')
 export function isTrailingOrnament(t) {
   const s = String(t || '').trim()
   if (!s || s.length > TRAILING_ORNAMENT_MAX) return false
-  if (ORNAMENT_WORD_RE.test(s)) return true
+  if (ORNAMENT_WORD_RE.test(s) || ORNAMENT_SEQ_RE.test(s)) return true
   const rest = s.replace(/[（(][^（）()]{1,16}[）)]/g, '').replace(/[~～。.!！…\s]+/g, '')
   if (!rest) return true
-  if (ORNAMENT_WORD_RE.test(rest)) return true
+  if (ORNAMENT_WORD_RE.test(rest) || ORNAMENT_SEQ_RE.test(rest)) return true
   if (/^[=＝^＾ω･・｡oO0x×_\-\/|︶︿▽Д≧≦°;；:：'"`´•.~～]+$/.test(s)) return true
   return false
 }
